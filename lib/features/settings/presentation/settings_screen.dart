@@ -7,7 +7,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/artfoxel_components.dart';
 import '../../../app/theme_providers.dart';
-import '../../../core/theme/theme_catalog.dart';
 import 'theme_picker_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
