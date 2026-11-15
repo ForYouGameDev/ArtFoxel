@@ -28,13 +28,13 @@ class CompactColorPanel extends StatelessWidget {
           listenable: c,
           builder: (context, _) {
             return Column(mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
+              SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
                 _chip(context, c.colorArgb, 'Foreground'),
                 const SizedBox(width: 6),
                 _chip(context, c.bgColorArgb, 'Background', onTap: () {
                   c.swapColors();
                 }),
-                const Spacer(),
+                const SizedBox(width: 12),
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: 'Swap colours',
@@ -60,7 +60,7 @@ class CompactColorPanel extends StatelessWidget {
                     onPressed: onClose,
                     icon: const Icon(Icons.close_rounded, size: 20),
                   ),
-              ]),
+              ])),
               ColorWheel(argb: c.colorArgb, size: 170, onChanged: c.setColor),
               SizedBox(
                 height: 28,

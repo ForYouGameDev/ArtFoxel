@@ -168,7 +168,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                   top: 8,
                   left: sideLeft ? null : 62,
                   right: sideLeft ? 8 : null,
-                  width: 230,
+                  width: 250,
                   child: CompactColorPanel(
                     controller: c,
                     onClose: () => setState(() => _colorPanel = false),
