@@ -76,7 +76,7 @@ class WorkspaceShell extends ConsumerStatefulWidget {
 
 class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
   bool _canvasOnly = false;
-  bool _colorPanel = false;
+  bool _colorPanel = true;
   BrushPreset _brushBeforeEraser = BuiltInBrushes.defaultBrush;
 
   SketchController get c => widget.controller;
@@ -174,10 +174,52 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
                     onClose: () => setState(() => _colorPanel = false),
                   ),
                 ),
+              if (!_colorPanel && !_canvasOnly)
+                Positioned(
+                  bottom: 12,
+                  right: sideLeft ? 12 : null,
+                  left: sideLeft ? null : 12,
+                  child: _colorFab(c),
+                ),
             ])),
             if (!_canvasOnly) _bottomPanel(context, layout),
           ]),
         ]),
+      ),
+    );
+  }
+
+  /// Always-visible round button: rainbow ring, current colour inside. Tap to
+  /// open the colour wheel, long-press for the full Color Studio.
+  Widget _colorFab(SketchController c) {
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => Tooltip(
+        message: 'Colour wheel (long-press: Color Studio)',
+        child: GestureDetector(
+          onTap: () => setState(() => _colorPanel = true),
+          onLongPress: () => showColorSheet(context, c),
+          child: Container(
+            width: 52,
+            height: 52,
+            padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: SweepGradient(colors: [
+                Color(0xFFFF0000), Color(0xFFFFFF00), Color(0xFF00FF00),
+                Color(0xFF00FFFF), Color(0xFF0000FF), Color(0xFFFF00FF), Color(0xFFFF0000),
+              ]),
+              boxShadow: [BoxShadow(blurRadius: 6, color: Colors.black38)],
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color(c.colorArgb),
+                border: Border.all(color: Colors.white, width: 3),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

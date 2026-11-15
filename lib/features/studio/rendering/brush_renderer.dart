@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
@@ -171,6 +172,14 @@ void _stampDabs(
   final paint = Paint()..isAntiAlias = true;
   if (brush.erase) paint.blendMode = BlendMode.dstOut;
 
+  // Fast path: soft / speckle tips are drawn as ONE batched atlas call instead
+  // of a save + rotate + colour filter + draw per dab (this is what made long
+  // strokes lag).
+  if (image != null && (brush.roundness - 1).abs() < 0.001) {
+    _stampAtlas(canvas, dabs, brush, image, paint, alphaScale, sizeScale);
+    return;
+  }
+
   for (final dab in dabs) {
     final alpha = dab.alpha * alphaScale;
     if (alpha <= 0.002) continue;
@@ -240,6 +249,48 @@ void _stampDabs(
     }
     canvas.restore();
   }
+}
+
+void _stampAtlas(
+  Canvas canvas,
+  List<Dab> dabs,
+  BrushPreset brush,
+  ui.Image image,
+  Paint paint,
+  double alphaScale,
+  double sizeScale,
+) {
+  var n = 0;
+  for (final dab in dabs) {
+    if (dab.alpha * alphaScale > 0.002) n++;
+  }
+  if (n == 0) return;
+  final transforms = Float32List(n * 4);
+  final rects = Float32List(n * 4);
+  final colors = Int32List(n);
+  final iw = image.width.toDouble(), ih = image.height.toDouble();
+  final ax = iw / 2, ay = ih / 2;
+  var k = 0;
+  for (final dab in dabs) {
+    final alpha = dab.alpha * alphaScale;
+    if (alpha <= 0.002) continue;
+    final scale = dab.size * sizeScale / iw;
+    final scos = math.cos(dab.angle) * scale;
+    final ssin = math.sin(dab.angle) * scale;
+    final o = k * 4;
+    transforms[o] = scos;
+    transforms[o + 1] = ssin;
+    transforms[o + 2] = dab.x - scos * ax + ssin * ay;
+    transforms[o + 3] = dab.y - ssin * ax - scos * ay;
+    rects[o] = 0;
+    rects[o + 1] = 0;
+    rects[o + 2] = iw;
+    rects[o + 3] = ih;
+    final a = (alpha * 255).round().clamp(0, 255);
+    colors[k] = brush.erase ? (a << 24) : ((a << 24) | (dab.colorArgb & 0x00FFFFFF));
+    k++;
+  }
+  canvas.drawRawAtlas(image, transforms, rects, colors, BlendMode.srcIn, null, paint);
 }
 
 Path _smoothPath(List<StrokePoint> points) {

@@ -7,13 +7,18 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/diagnostics/app_log.dart';
 import '../../studio/application/sketch_controller.dart';
+import '../../studio/application/studio_settings.dart';
 import '../../studio/application/workspace_layout.dart';
 import '../../studio/domain/color_math.dart';
+import '../../studio/presentation/layer_panel.dart';
+import '../../studio/presentation/selection_sheet.dart';
 import '../../studio/presentation/sketch_canvas_stage.dart';
+import '../../studio/presentation/studio_settings_sheet.dart';
 import '../../studio/presentation/workspace_shell.dart';
 import '../../studio/rendering/layer_compositor.dart';
 import '../application/animation_image_import.dart';
@@ -59,7 +64,7 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
 
   // Timeline panel
   bool _timelineOpen = true;
-  double _thumbHeight = 84;
+  double _thumbHeight = 64;
 
   // Playback
   late final Ticker _ticker = createTicker(_onTick);
@@ -212,6 +217,7 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
       _extra.remove(frame.id)?.dispose();
       final art = FrameArt.ensure(_doc, frame);
       final created = SketchController(data: art);
+      created.lowLatency = ref.read(studioSettingsProvider).lowLatency;
       created.paintUnderlay = (canvas) => _paintUnderlay(canvas, frame);
       created.paintGuides = (canvas) {
         if (_showRefs && !_playing) AnimRenderer.paintReferences(canvas, _doc, _lookup);
@@ -677,6 +683,11 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
             onPressed: () => setState(() => _timelineOpen = !_timelineOpen),
             icon: Icon(_timelineOpen ? Icons.expand_more_rounded : Icons.expand_less_rounded),
           ),
+          IconButton(
+            tooltip: 'Frame size (small / medium / large)',
+            onPressed: () => setState(() => _thumbHeight = _thumbHeight <= 40 ? 64 : (_thumbHeight <= 70 ? 100 : 34)),
+            icon: Icon(_thumbHeight <= 40 ? Icons.view_compact_outlined : (_thumbHeight <= 70 ? Icons.view_module_outlined : Icons.view_agenda_outlined)),
+          ),
           IconButton.filled(tooltip: _playing ? 'Pause' : 'Play', onPressed: _togglePlay, icon: Icon(_playing ? Icons.pause : Icons.play_arrow)),
           IconButton(tooltip: 'Previous frame', onPressed: _playing || _index == 0 ? null : () => _select(_index - 1), icon: const Icon(Icons.skip_previous_rounded)),
           Center(child: Text('${showing + 1}/${_doc.frames.length}', style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -706,7 +717,7 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
               onChanged: _doc.frames.length < 2 ? null : (v) => _edit(() => _doc.setRange(v.start.round(), v.end.round())),
             ),
           SizedBox(
-            height: _thumbHeight + 28,
+            height: _thumbHeight + (_thumbHeight < 44 ? 22 : 28),
             child: ReorderableListView.builder(
               scrollDirection: Axis.horizontal,
               buildDefaultDragHandles: true,
@@ -759,7 +770,7 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
               ActionChip(label: const Text('Clear frame'), onPressed: _playing ? null : _clearFrame),
               const SizedBox(width: 12),
               const Center(child: Icon(Icons.photo_size_select_large_outlined, size: 18)),
-              SizedBox(width: 120, child: Slider(value: _thumbHeight, min: 52, max: 150, onChanged: (v) => setState(() => _thumbHeight = v))),
+              SizedBox(width: 120, child: Slider(value: _thumbHeight, min: 28, max: 150, onChanged: (v) => setState(() => _thumbHeight = v))),
             ]),
           ),
         ],
@@ -786,6 +797,7 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
       listenable: active,
       builder: (context, _) => SketchCanvasStage(
         document: active.data.toCanvasDocument(),
+        inputSettings: ref.watch(studioSettingsProvider).input,
         controller: active,
         onColorSampled: (color) {
           if (color == null) _msg('Nothing to pick there (transparent or outside).');
@@ -841,6 +853,11 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
           IconButton(tooltip: 'Save', onPressed: _save, icon: Icon(_dirty ? Icons.save : Icons.save_outlined)),
         ],
         menuItems: const [
+          ShellMenuItem('layers', 'Layers (this frame)'),
+          ShellMenuItem('selection', 'Selection'),
+          ShellMenuItem('transform', 'Transform / move'),
+          ShellMenuItem('settings', 'Brush & gesture settings'),
+          ShellMenuItem('lab', 'Brush Lab'),
           ShellMenuItem('import', 'Import image…'),
           ShellMenuItem('background', 'Background colour…'),
           ShellMenuItem('onion', 'Onion skin…'),
@@ -849,6 +866,16 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
         ],
         onMenu: (v) {
           switch (v) {
+            case 'layers':
+              showLayerPanel(context, active);
+            case 'selection':
+              showSelectionSheet(context, active);
+            case 'transform':
+              active.setTool(SketchTool.move);
+            case 'settings':
+              showStudioSettingsSheet(context, active);
+            case 'lab':
+              context.push('/brush-lab');
             case 'import':
               _importSheet();
             case 'background':
