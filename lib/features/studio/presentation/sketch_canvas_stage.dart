@@ -268,6 +268,7 @@ class _SketchCanvasStageState extends State<SketchCanvasStage> {
       final sketch = widget.controller;
       if (sketch != null && (sketch.tool.isSelection ||
           sketch.tool == SketchTool.shape ||
+          sketch.tool == SketchTool.fill ||
           sketch.tool == SketchTool.move)) {
         _selectionPointer = event.pointer;
         sketch.toolPointerDown(sample.documentPosition);

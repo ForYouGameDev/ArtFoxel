@@ -102,6 +102,7 @@ class _SketchWorkspaceState extends ConsumerState<SketchWorkspace>
     );
     final settings = ref.read(studioSettingsProvider);
     controller.lowLatency = settings.lowLatency;
+    controller.applyAutosave(enabled: settings.autosave, seconds: settings.autosaveSeconds);
     controller.notices.addListener(() {
       final message = controller.notices.value;
       if (message != null) _snack(message);
@@ -271,6 +272,7 @@ class _SketchWorkspaceState extends ConsumerState<SketchWorkspace>
   Widget build(BuildContext context) {
     ref.listen<StudioSettings>(studioSettingsProvider, (previous, next) {
       _controller?.setLowLatency(next.lowLatency);
+      _controller?.applyAutosave(enabled: next.autosave, seconds: next.autosaveSeconds);
     });
     final controller = _controller;
 

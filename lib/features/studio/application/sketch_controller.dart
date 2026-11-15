@@ -23,6 +23,8 @@ import '../domain/builtin_brushes.dart';
 import '../domain/canvas_input.dart';
 import '../domain/doc_geometry.dart';
 import '../domain/layer_blend.dart';
+import '../engine/fill_clone.dart';
+import '../engine/guides_selection.dart' show SelectionMask;
 import '../domain/layer_ops.dart';
 import '../domain/selection_tools.dart';
 import '../domain/sketch_document_data.dart';
@@ -33,6 +35,7 @@ import '../rendering/layer_compositor.dart';
 part 'sketch_controller_assist.dart';
 part 'sketch_controller_export.dart';
 part 'sketch_controller_manipulate.dart';
+part 'sketch_controller_fill.dart';
 part 'sketch_controller_filters.dart';
 part 'sketch_controller_layers.dart';
 part 'sketch_controller_shapes.dart';
@@ -45,6 +48,7 @@ enum SketchTool {
   eyedropper,
   shape,
   move,
+  fill,
   selectRect,
   selectEllipse,
   selectLasso,
@@ -115,7 +119,10 @@ class SketchController extends ChangeNotifier {
   final SketchDocumentData data;
   final DocumentWriter? onSave;
   final DocumentWriter? onCheckpoint;
-  final Duration autosaveDelay;
+  Duration autosaveDelay;
+
+  /// When false nothing is saved until the user saves (or leaves the screen).
+  bool autosaveEnabled = true;
   final Duration checkpointDelay;
 
   /// Draws the layer tree; owns the raster caches. In tests (rasterize off)
@@ -162,6 +169,14 @@ class SketchController extends ChangeNotifier {
   int colorRangeFuzziness = 32;
   bool wandContiguous = true;
   bool sampleAllLayers = true;
+
+  // Fill (bucket) tool, see sketch_controller_fill.dart.
+  int fillTolerance = 24;
+  int fillGapClose = 0;
+  int fillGrow = 1;
+  bool fillContiguous = true;
+  bool fillAllLayers = true;
+  bool fillBusy = false;
   ui.Image? _selectionOverlay;
   int _overlayGeneration = 0;
   SelectionClipboard? clipboard;
@@ -210,6 +225,11 @@ class SketchController extends ChangeNotifier {
     colorRangeFuzziness = other.colorRangeFuzziness;
     wandContiguous = other.wandContiguous;
     sampleAllLayers = other.sampleAllLayers;
+    fillTolerance = other.fillTolerance;
+    fillGapClose = other.fillGapClose;
+    fillGrow = other.fillGrow;
+    fillContiguous = other.fillContiguous;
+    fillAllLayers = other.fillAllLayers;
     final s = shapeTool, o = other.shapeTool;
     s.kind = o.kind;
     s.sides = o.sides;
@@ -673,8 +693,20 @@ class SketchController extends ChangeNotifier {
     _notify();
   }
 
+  /// Applies the user's auto-save preference. Takes effect immediately.
+  void applyAutosave({required bool enabled, required int seconds}) {
+    autosaveEnabled = enabled;
+    autosaveDelay = Duration(seconds: seconds);
+    if (!enabled) {
+      _autosaveTimer?.cancel();
+    } else if (saveState == SaveState.dirty) {
+      _scheduleAutosave();
+    }
+    _notify();
+  }
+
   void _scheduleAutosave() {
-    if (onSave == null) return;
+    if (onSave == null || !autosaveEnabled) return;
     _autosaveTimer?.cancel();
     _autosaveTimer = Timer(autosaveDelay, () => unawaited(saveNow()));
   }

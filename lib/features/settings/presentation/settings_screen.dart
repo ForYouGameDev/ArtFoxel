@@ -6,6 +6,9 @@ import '../../../app/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/artfoxel_components.dart';
+import '../../../app/theme_providers.dart';
+import '../../../core/theme/theme_catalog.dart';
+import 'theme_picker_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -23,9 +26,23 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: ArtFoxelSpacing.sm),
           Card(
             child: ListTile(
+              leading: const Icon(Icons.color_lens_outlined),
+              title: const Text('App theme'),
+              subtitle: Text(ref.watch(appThemeProvider).spec.name),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ThemePickerScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: ArtFoxelSpacing.xs),
+          Card(
+            child: ListTile(
               leading: const Icon(Icons.palette_outlined),
-              title: const Text('Theme'),
-              subtitle: const Text('Choose your preferred appearance'),
+              title: const Text('Light / dark'),
+              subtitle: Text(ref.watch(appThemeProvider).spec.isClassic
+                  ? 'Applies to the ARTFOXEL theme'
+                  : 'Your chosen theme sets its own light or dark look'),
               trailing: DropdownButton<ThemePreference>(
                 value: preference,
                 underline: const SizedBox.shrink(),

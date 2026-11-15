@@ -66,6 +66,7 @@ extension SketchSelectionActions on SketchController {
   // ---- pointer input (document coordinates) ---------------------------------------
 
   void toolPointerDown(Offset doc) {
+    if (tool == SketchTool.fill) return;
     if (tool == SketchTool.move) return this._manipDown(doc);
     if (tool == SketchTool.shape) return _shapeDown(doc);
     if (!tool.isSelection) return;
@@ -80,6 +81,7 @@ extension SketchSelectionActions on SketchController {
   }
 
   void toolPointerMove(Offset doc) {
+    if (tool == SketchTool.fill) return;
     if (tool == SketchTool.move) return this._manipMove(doc);
     if (tool == SketchTool.shape) return _shapeMove(doc);
     if (_shapeStart == null) return;
@@ -89,6 +91,10 @@ extension SketchSelectionActions on SketchController {
   }
 
   void toolPointerUp(Offset doc) {
+    if (tool == SketchTool.fill) {
+      unawaited(fillAt(doc));
+      return;
+    }
     if (tool == SketchTool.move) return this._manipUp(doc);
     if (tool == SketchTool.shape) return _shapeUp(doc);
     final start = _shapeStart;
@@ -127,6 +133,7 @@ extension SketchSelectionActions on SketchController {
       case SketchTool.eyedropper:
       case SketchTool.shape:
       case SketchTool.move:
+      case SketchTool.fill:
         break;
     }
     _shapeStart = _shapeCurrent = null;

@@ -154,6 +154,29 @@ abstract final class LayerOps {
 
   // ---- create ---------------------------------------------------------------------
 
+  /// Inserts [layer] directly below [belowId] (in its group).
+  static SketchLayerData insertBelow(
+    SketchDocumentData doc,
+    SketchLayerData layer, {
+    required String belowId,
+  }) {
+    _requireRoom(doc);
+    final tree = _tree(doc);
+    final below = _require(doc, belowId);
+    layer.parentId = below.parentId;
+    final siblings = tree.putIfAbsent(below.parentId, () => []);
+    siblings.insert(siblings.indexOf(below), layer);
+    _flatten(doc, tree);
+    return layer;
+  }
+
+  /// The sibling directly beneath [layer] in its group, or null.
+  static SketchLayerData? siblingBelow(SketchDocumentData doc, SketchLayerData layer) {
+    final siblings = _tree(doc)[layer.parentId] ?? const <SketchLayerData>[];
+    final i = siblings.indexOf(layer);
+    return i > 0 ? siblings[i - 1] : null;
+  }
+
   /// Inserts [layer] directly above [aboveId] (in its group), or at the top of
   /// [parentId] when [aboveId] is null.
   static SketchLayerData insert(

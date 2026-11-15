@@ -266,7 +266,9 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
   void _scheduleAutosave() {
     if (widget.projectId == null || _storage == null) return;
     _autosave?.cancel();
-    _autosave = Timer(const Duration(seconds: 12), () {
+    final settings = ref.read(studioSettingsProvider);
+    if (!settings.autosave) return;
+    _autosave = Timer(Duration(seconds: settings.autosaveSeconds), () {
       if (mounted && _dirty && !_playing) unawaited(_save(silent: true));
     });
   }
@@ -808,6 +810,16 @@ class _AnimationStudioScreenState extends ConsumerState<AnimationStudioScreen> w
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<StudioSettings>(studioSettingsProvider, (previous, next) {
+      for (final c in _ctl.values) {
+        c.setLowLatency(next.lowLatency);
+      }
+      if (!next.autosave) {
+        _autosave?.cancel();
+      } else if (_dirty) {
+        _scheduleAutosave();
+      }
+    });
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (_error != null) return Scaffold(appBar: AppBar(title: const Text('Animation Studio')), body: Center(child: Text(_error!)));
     final active = _active;

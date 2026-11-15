@@ -31,6 +31,15 @@ class AppTheme {
       outlineVariant:
           isDark ? const Color(0xFF32374B) : const Color(0xFFE1DFEA),
     );
+    return _build(scheme, isDark);
+  }
+
+  /// Builds the full component theme for any colour scheme (used by the
+  /// theme catalogue as well as the default Classic theme).
+  static ThemeData fromScheme(ColorScheme scheme) =>
+      _build(scheme, scheme.brightness == Brightness.dark);
+
+  static ThemeData _build(ColorScheme scheme, bool isDark) {
     final baseTextTheme =
         isDark ? Typography.material2021().white : Typography.material2021().black;
     final textTheme = baseTextTheme.apply(

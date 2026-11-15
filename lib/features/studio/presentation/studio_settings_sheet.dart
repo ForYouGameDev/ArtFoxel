@@ -152,6 +152,40 @@ class _StudioSettingsSheet extends ConsumerWidget {
                 ),
               ),
               const Divider(),
+              Text('Auto-save', style: Theme.of(context).textTheme.titleMedium),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Auto-save my work'),
+                subtitle: const Text(
+                  'Saves a few seconds after your last change. Off = only when you save '
+                  'or leave the studio.',
+                ),
+                value: settings.autosave,
+                onChanged: (value) => notifier.update(settings.copyWith(autosave: value)),
+              ),
+              if (settings.autosave)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: ArtFoxelSpacing.sm),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 120, child: Text('Save after')),
+                      Expanded(
+                        child: Wrap(
+                          spacing: ArtFoxelSpacing.xs,
+                          children: [
+                            for (final s in StudioSettings.autosaveChoices)
+                              ChoiceChip(
+                                label: Text(s < 60 ? '${s}s' : '1 min'),
+                                selected: settings.autosaveSeconds == s,
+                                onSelected: (_) => notifier.update(settings.copyWith(autosaveSeconds: s)),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const Divider(),
               Text(
                 'Detected input',
                 style: Theme.of(context).textTheme.titleMedium,

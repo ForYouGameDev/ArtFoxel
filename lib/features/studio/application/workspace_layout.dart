@@ -33,6 +33,7 @@ enum SideTool {
   selection('Selection', beginner: false),
   shapes('Shapes and fills', beginner: false),
   eyedropper('Eyedropper', beginner: true),
+  fill('Colour fill', beginner: true),
   move('Move / resize', beginner: true),
   image('Add image', beginner: true),
   rulers('Rulers and symmetry', beginner: false),
@@ -190,4 +191,164 @@ class WorkspaceLayoutController extends StateNotifier<WorkspaceLayout> {
 final workspaceLayoutProvider =
     StateNotifierProvider<WorkspaceLayoutController, WorkspaceLayout>((ref) {
   return WorkspaceLayoutController(SharedPreferences.getInstance());
+});
+
+/// A ready-made arrangement the user can apply with one tap.
+class LayoutPreset {
+  const LayoutPreset(this.id, this.name, this.description, this.layout);
+
+  final String id;
+  final String name;
+  final String description;
+  final WorkspaceLayout layout;
+}
+
+List<SideTool> _firstThenRest(List<SideTool> first) => [
+      ...first,
+      for (final t in SideTool.values)
+        if (!first.contains(t)) t,
+    ];
+
+abstract final class LayoutPresets {
+  static final List<LayoutPreset> builtIn = [
+    const LayoutPreset(
+      'pro',
+      'Pro full',
+      'Every tool and control, toolbar on the left.',
+      WorkspaceLayout(),
+    ),
+    const LayoutPreset(
+      'beginner',
+      'Beginner simple',
+      'Only the essential tools. The rest stay in the menus.',
+      WorkspaceLayout(mode: UiMode.beginner),
+    ),
+    const LayoutPreset(
+      'lefty',
+      'Left-handed',
+      'Toolbar on the right edge so your hand never covers it.',
+      WorkspaceLayout(side: ToolbarSide.right),
+    ),
+    const LayoutPreset(
+      'focus',
+      'Focus canvas',
+      'Big canvas: only the toolbar, no bottom panel or brush strip.',
+      WorkspaceLayout(
+        mode: UiMode.beginner,
+        showBottomPanel: false,
+        bottomCollapsed: true,
+        showQuickStrip: false,
+      ),
+    ),
+    LayoutPreset(
+      'painter',
+      'Painter',
+      'Brushes, smudge, colour and fill first.',
+      WorkspaceLayout(
+        toolOrder: _firstThenRest(const [
+          SideTool.brush,
+          SideTool.smudge,
+          SideTool.eraser,
+          SideTool.fill,
+          SideTool.eyedropper,
+          SideTool.move,
+          SideTool.selection,
+          SideTool.image,
+        ]),
+        hiddenTools: const {SideTool.pencil, SideTool.shapes, SideTool.rulers},
+      ),
+    ),
+    LayoutPreset(
+      'lineart',
+      'Line art / comic',
+      'Pencil, rulers, shapes and fill; smudge tucked away.',
+      WorkspaceLayout(
+        toolOrder: _firstThenRest(const [
+          SideTool.pencil,
+          SideTool.brush,
+          SideTool.eraser,
+          SideTool.rulers,
+          SideTool.shapes,
+          SideTool.fill,
+          SideTool.selection,
+          SideTool.move,
+        ]),
+        hiddenTools: const {SideTool.smudge},
+      ),
+    ),
+  ];
+}
+
+/// A layout the user saved under their own name.
+class SavedLayout {
+  const SavedLayout(this.name, this.layout);
+
+  final String name;
+  final WorkspaceLayout layout;
+
+  Map<String, Object> toJson() => {'name': name, 'layout': layout.toJson()};
+
+  static SavedLayout? fromJson(Object? raw) {
+    if (raw is! Map || raw['name'] is! String) return null;
+    final name = (raw['name'] as String).trim();
+    if (name.isEmpty) return null;
+    return SavedLayout(name.length > 24 ? name.substring(0, 24) : name, WorkspaceLayout.fromJson(raw['layout']));
+  }
+}
+
+class SavedLayoutsController extends StateNotifier<List<SavedLayout>> {
+  SavedLayoutsController(this._preferences) : super(const []) {
+    _load();
+  }
+
+  final Future<SharedPreferences> _preferences;
+  static const storageKey = 'workspace_layouts_saved_v1';
+  static const maxSaved = 8;
+
+  Future<void> _load() async {
+    try {
+      final raw = (await _preferences).getString(storageKey);
+      if (raw == null) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final items = [
+        for (final item in decoded)
+          if (SavedLayout.fromJson(item) case final layout?) layout,
+      ];
+      if (mounted) state = items.take(maxSaved).toList();
+    } catch (error, stack) {
+      AppLog.error('Saved layouts load failed', error: error, stackTrace: stack);
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      await (await _preferences)
+          .setString(storageKey, jsonEncode([for (final l in state) l.toJson()]));
+    } catch (error, stack) {
+      AppLog.error('Saved layouts save failed', error: error, stackTrace: stack);
+    }
+  }
+
+  /// Saves (or replaces, by name) a layout. Returns false when the list is full.
+  Future<bool> save(String name, WorkspaceLayout layout) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return false;
+    final short = clean.length > 24 ? clean.substring(0, 24) : clean;
+    final next = [for (final l in state) if (l.name != short) l];
+    if (next.length >= maxSaved) return false;
+    state = [...next, SavedLayout(short, layout)];
+    await _persist();
+    return true;
+  }
+
+  Future<void> remove(String name) async {
+    state = [for (final l in state) if (l.name != name) l];
+    await _persist();
+  }
+}
+
+final savedLayoutsProvider =
+    StateNotifierProvider<SavedLayoutsController, List<SavedLayout>>((ref) {
+  return SavedLayoutsController(SharedPreferences.getInstance());
 });

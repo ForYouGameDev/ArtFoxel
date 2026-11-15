@@ -12,6 +12,7 @@ import 'brush_preview.dart';
 import 'brush_quick_strip.dart';
 import 'color_sheet.dart';
 import 'compact_color_panel.dart';
+import 'fill_sheet.dart';
 import 'filter_studio.dart';
 import 'layer_panel.dart';
 import 'manipulate_bar.dart';
@@ -391,6 +392,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       SideTool.selection => c.tool.isSelection,
       SideTool.shapes => c.tool == SketchTool.shape,
       SideTool.eyedropper => c.tool == SketchTool.eyedropper,
+      SideTool.fill => c.tool == SketchTool.fill,
       SideTool.move => c.tool == SketchTool.move,
       _ => false,
     };
@@ -404,6 +406,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         SideTool.selection => Icons.highlight_alt_rounded,
         SideTool.shapes => Icons.category_outlined,
         SideTool.eyedropper => Icons.colorize,
+        SideTool.fill => Icons.format_color_fill_rounded,
         SideTool.move => Icons.open_with_rounded,
         SideTool.image => Icons.add_photo_alternate_outlined,
         SideTool.rulers => Icons.straighten_rounded,
@@ -437,6 +440,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         showShapeSheet(context, c);
       case SideTool.eyedropper:
         c.setTool(c.tool == SketchTool.eyedropper ? SketchTool.draw : SketchTool.eyedropper);
+      case SideTool.fill:
+        if (c.tool == SketchTool.fill) {
+          showFillSheet(context, c);
+        } else {
+          c.setTool(SketchTool.fill);
+        }
       case SideTool.move:
         c.setTool(c.tool == SketchTool.move ? SketchTool.draw : SketchTool.move);
       case SideTool.image:

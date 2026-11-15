@@ -34,6 +34,51 @@ class _LayoutSheet extends ConsumerWidget {
       children: [
         Text('Workspace layout', style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),
+        Text('Quick layouts', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final preset in LayoutPresets.builtIn)
+              Tooltip(
+                message: preset.description,
+                child: ActionChip(
+                  avatar: Icon(_presetIcon(preset.id), size: 18),
+                  label: Text(preset.name),
+                  onPressed: () => ctl.update(preset.layout),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: Text('My layouts', style: theme.textTheme.titleSmall)),
+          TextButton.icon(
+            onPressed: () => _saveCurrent(context, ref, layout),
+            icon: const Icon(Icons.save_outlined, size: 18),
+            label: const Text('Save current'),
+          ),
+        ]),
+        if (ref.watch(savedLayoutsProvider).isEmpty)
+          Text('Arrange the toolbar the way you like, then tap "Save current".',
+              style: theme.textTheme.bodySmall)
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final saved in ref.watch(savedLayoutsProvider))
+                InputChip(
+                  avatar: const Icon(Icons.dashboard_customize_outlined, size: 18),
+                  label: Text(saved.name),
+                  onPressed: () => ctl.update(saved.layout),
+                  onDeleted: () => ref.read(savedLayoutsProvider.notifier).remove(saved.name),
+                  deleteButtonTooltipMessage: 'Delete layout',
+                ),
+            ],
+          ),
+        const Divider(height: 24),
         Text('Mode', style: theme.textTheme.titleSmall),
         SegmentedButton<UiMode>(
           segments: [for (final m in UiMode.values) ButtonSegment(value: m, label: Text(m.label))],
@@ -88,6 +133,43 @@ class _LayoutSheet extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  static IconData _presetIcon(String id) => switch (id) {
+        'beginner' => Icons.school_outlined,
+        'lefty' => Icons.swap_horiz_rounded,
+        'focus' => Icons.fullscreen_rounded,
+        'painter' => Icons.brush_rounded,
+        'lineart' => Icons.draw_outlined,
+        _ => Icons.dashboard_outlined,
+      };
+
+  Future<void> _saveCurrent(BuildContext context, WidgetRef ref, WorkspaceLayout layout) async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save this layout'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 24,
+          decoration: const InputDecoration(hintText: 'e.g. My painting setup'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.trim().isEmpty) return;
+    final ok = await ref.read(savedLayoutsProvider.notifier).save(name, layout);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('You can keep up to 8 layouts. Delete one first.')),
+      );
+    }
   }
 
   Widget _toolRow(BuildContext context, WorkspaceLayout layout, WorkspaceLayoutController ctl, int i) {

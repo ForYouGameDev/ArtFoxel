@@ -15,15 +15,31 @@ class StudioSettings {
       palmRejection: true,
     ),
     this.lowLatency = false,
+    this.autosave = true,
+    this.autosaveSeconds = 8,
   });
+
+  /// Choices offered in the UI.
+  static const List<int> autosaveChoices = [3, 5, 8, 15, 30, 60];
 
   final CanvasInputSettings input;
   final bool lowLatency;
 
-  StudioSettings copyWith({CanvasInputSettings? input, bool? lowLatency}) =>
+  /// Save the project automatically a few seconds after the last change.
+  final bool autosave;
+  final int autosaveSeconds;
+
+  StudioSettings copyWith({
+    CanvasInputSettings? input,
+    bool? lowLatency,
+    bool? autosave,
+    int? autosaveSeconds,
+  }) =>
       StudioSettings(
         input: input ?? this.input,
         lowLatency: lowLatency ?? this.lowLatency,
+        autosave: autosave ?? this.autosave,
+        autosaveSeconds: autosaveSeconds ?? this.autosaveSeconds,
       );
 
   Map<String, Object> toJson() => {
@@ -33,6 +49,8 @@ class StudioSettings {
         'palmRejection': input.palmRejection,
         'rotation': input.rotationEnabled,
         'lowLatency': lowLatency,
+        'autosave': autosave,
+        'autosaveSeconds': autosaveSeconds,
       };
 
   factory StudioSettings.fromJson(Map<String, dynamic> json) {
@@ -59,6 +77,10 @@ class StudioSettings {
         rotationEnabled: flag('rotation', fallback.input.rotationEnabled),
       ),
       lowLatency: flag('lowLatency', fallback.lowLatency),
+      autosave: flag('autosave', fallback.autosave),
+      autosaveSeconds: json['autosaveSeconds'] is int
+          ? (json['autosaveSeconds'] as int).clamp(2, 300)
+          : fallback.autosaveSeconds,
     );
   }
 }
