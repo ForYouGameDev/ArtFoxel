@@ -52,8 +52,11 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(again.state.side, ToolbarSide.right);
     expect(again.state.mode, UiMode.beginner);
+    await again.update(again.state.copyWith(mode: UiMode.professional));
     await again.reset();
-    expect(again.state.mode, UiMode.professional);
+    // Reset returns to the focus layout (the default).
+    expect(again.state.mode, UiMode.beginner);
+    expect(again.state.showBottomPanel, isFalse);
   });
 }
 
