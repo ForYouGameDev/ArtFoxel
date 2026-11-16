@@ -60,6 +60,15 @@ abstract final class StrokeSampler {
     final count = points.length;
     final random = math.Random(stroke.seed);
     final baseColor = HSLColor.fromColor(Color(stroke.colorArgb));
+    final List<int>? hueLut = brush.hueJitter > 0
+        ? [
+            for (var k = 0; k < 48; k++)
+              baseColor
+                  .withHue(((baseColor.hue + (k / 47 * 2 - 1) * 180 * brush.hueJitter) % 360 + 360) % 360)
+                  .toColor()
+                  .toARGB32(),
+          ]
+        : null;
     final opacityScale = (brush.buildup || brush.erase) ? stroke.opacity : 1.0;
     final baseSize = stroke.size;
 
@@ -160,10 +169,10 @@ abstract final class StrokeSampler {
         y += math.sin(direction) * radius;
       }
       var color = stroke.colorArgb;
-      if (brush.hueJitter > 0) {
-        final shift = (random.nextDouble() * 2 - 1) * 180 * brush.hueJitter;
-        final hue = ((baseColor.hue + shift) % 360 + 360) % 360;
-        color = baseColor.withHue(hue).toColor().toARGB32();
+      if (hueLut != null) {
+        // Pre-computed colours (one HSV conversion each, once per stroke)
+        // instead of a conversion per dab.
+        color = hueLut[(random.nextDouble() * (hueLut.length - 1)).round()];
       }
       return Dab(
         x: x,

@@ -469,6 +469,7 @@ class SketchController extends ChangeNotifier {
       seed: _seed,
       points: List<StrokePoint>.of(live),
       alphaLock: layer.alphaLock && !onMask && !brush.erase,
+      clip: _activeClip,
     );
     final target = onMask ? layer.mask!.strokes : layer.strokes;
     // Symmetry: mirrored copies are committed together with the stroke, so
@@ -605,6 +606,12 @@ class SketchController extends ChangeNotifier {
 
   // ---- painting -------------------------------------------------------------
 
+  /// The selection strokes are clipped to (null when nothing is selected).
+  AlphaMask? get _activeClip {
+    final s = selection;
+    return (s == null || s.isEmpty) ? null : s;
+  }
+
   /// The stroke being drawn right now, including a short uncommitted
   /// prediction ahead of the pen when the brush enables it.
   SketchStroke? get liveStroke {
@@ -620,6 +627,7 @@ class SketchController extends ChangeNotifier {
       flow: flow,
       seed: _seed,
       points: predicted == null ? live : [...live, predicted],
+      clip: _activeClip,
     );
   }
 

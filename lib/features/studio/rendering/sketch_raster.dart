@@ -8,6 +8,7 @@ import '../domain/brush_preset.dart';
 import '../domain/stroke_model.dart';
 import 'brush_renderer.dart';
 import 'smudge_engine.dart';
+import 'stroke_clip.dart';
 
 typedef BrushResolver = BrushPreset? Function(String key);
 
@@ -171,7 +172,15 @@ class SketchRaster {
         final source = image;
         if (source == null) continue; // nothing painted yet to move
         final next = _compose(source, (canvas) {
+          final box = stroke.clip == null
+              ? null
+              : StrokeClip.docBounds(stroke.clip!, width.toDouble(), height.toDouble());
+          if (box != null) {
+            canvas.save();
+            canvas.clipRect(box);
+          }
           SmudgeEngine.paintOver(canvas, stroke, brush, source, scale);
+          if (box != null) canvas.restore();
         });
         if (owned) source.dispose();
         image = next;
@@ -188,13 +197,16 @@ class SketchRaster {
   void _paintStroke(Canvas canvas, SketchStroke stroke) {
     final brush = resolve(stroke.brushKey);
     if (brush == null) return;
+    void draw() => BrushRenderer.paintStroke(canvas, stroke, brush);
+    void clipped() => StrokeClip.paint(canvas, _documentRect, stroke.clip, draw,
+        erase: brush.erase);
     if (stroke.alphaLock) {
       // Lock transparency: only affect pixels this layer already has.
       canvas.saveLayer(null, Paint()..blendMode = BlendMode.srcATop);
-      BrushRenderer.paintStroke(canvas, stroke, brush);
+      clipped();
       canvas.restore();
     } else {
-      BrushRenderer.paintStroke(canvas, stroke, brush);
+      clipped();
     }
   }
 

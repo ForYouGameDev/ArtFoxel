@@ -1,3 +1,5 @@
+import 'alpha_mask.dart';
+
 double _round(double value, int digits) =>
     double.parse(value.toStringAsFixed(digits));
 
@@ -71,6 +73,7 @@ class SketchStroke {
     required this.seed,
     required this.points,
     this.alphaLock = false,
+    this.clip,
   });
 
   static const int maxPoints = 20000;
@@ -92,6 +95,10 @@ class SketchStroke {
   /// already have coverage on its layer.
   final bool alphaLock;
 
+  /// Selection that was active when the stroke was drawn (document-space
+  /// mask, immutable). The stroke only paints inside it. Null = no clip.
+  final AlphaMask? clip;
+
   /// A copy with new geometry or size (used by layer transforms).
   SketchStroke copyWith({double? size, List<StrokePoint>? points}) =>
       SketchStroke(
@@ -103,6 +110,7 @@ class SketchStroke {
         seed: seed,
         points: points ?? this.points,
         alphaLock: alphaLock,
+        clip: clip,
       );
 
   Map<String, Object?> toJson() => {
@@ -113,6 +121,7 @@ class SketchStroke {
         'f': _round(flow, 3),
         'seed': seed,
         if (alphaLock) 'al': 1,
+        if (clip != null) 'cl': clip!.toJson(),
         'p': [for (final point in points) point.toJson()],
       };
 
@@ -148,6 +157,16 @@ class SketchStroke {
       seed: seed,
       points: [for (final p in points) StrokePoint.fromJson(p)],
       alphaLock: json['al'] == 1,
+      clip: _readClip(json['cl']),
     );
+  }
+
+  static AlphaMask? _readClip(Object? raw) {
+    if (raw == null) return null;
+    try {
+      return AlphaMask.fromJson(raw);
+    } catch (_) {
+      return null; // a damaged clip must not lose the stroke itself
+    }
   }
 }

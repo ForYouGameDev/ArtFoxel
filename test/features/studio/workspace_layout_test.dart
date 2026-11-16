@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  focusDefaultTests();
   test('beginner mode shows fewer tools but never removes any from the list', () {
     const pro = WorkspaceLayout();
     final beginner = pro.copyWith(mode: UiMode.beginner);
@@ -53,5 +54,15 @@ void main() {
     expect(again.state.mode, UiMode.beginner);
     await again.reset();
     expect(again.state.mode, UiMode.professional);
+  });
+}
+
+void focusDefaultTests() {
+  test('focus layout is the default for a fresh controller', () {
+    SharedPreferences.setMockInitialValues({});
+    final c = WorkspaceLayoutController(SharedPreferences.getInstance());
+    expect(c.state.showBottomPanel, isFalse);
+    expect(c.state.showQuickStrip, isFalse);
+    expect(c.state.mode, UiMode.beginner);
   });
 }

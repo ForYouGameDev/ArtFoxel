@@ -60,6 +60,15 @@ class WorkspaceLayout {
 
   static const List<SideTool> _defaultOrder = SideTool.values;
 
+  /// The layout used on first launch and by "Reset": big canvas, toolbar
+  /// only (same as the "Focus canvas" preset).
+  static const WorkspaceLayout focusDefault = WorkspaceLayout(
+    mode: UiMode.beginner,
+    showBottomPanel: false,
+    bottomCollapsed: true,
+    showQuickStrip: false,
+  );
+
   final UiMode mode;
 
   /// Which screen edge the floating toolbar hugs. Right-handed artists
@@ -158,7 +167,7 @@ class WorkspaceLayout {
 }
 
 class WorkspaceLayoutController extends StateNotifier<WorkspaceLayout> {
-  WorkspaceLayoutController(this._preferences) : super(const WorkspaceLayout()) {
+  WorkspaceLayoutController(this._preferences) : super(WorkspaceLayout.focusDefault) {
     _load();
   }
 
@@ -185,7 +194,7 @@ class WorkspaceLayoutController extends StateNotifier<WorkspaceLayout> {
     }
   }
 
-  Future<void> reset() => update(const WorkspaceLayout());
+  Future<void> reset() => update(WorkspaceLayout.focusDefault);
 }
 
 final workspaceLayoutProvider =
@@ -232,13 +241,8 @@ abstract final class LayoutPresets {
     const LayoutPreset(
       'focus',
       'Focus canvas',
-      'Big canvas: only the toolbar, no bottom panel or brush strip.',
-      WorkspaceLayout(
-        mode: UiMode.beginner,
-        showBottomPanel: false,
-        bottomCollapsed: true,
-        showQuickStrip: false,
-      ),
+      'Big canvas: only the toolbar, no bottom panel or brush strip. (Default)',
+      WorkspaceLayout.focusDefault,
     ),
     LayoutPreset(
       'painter',

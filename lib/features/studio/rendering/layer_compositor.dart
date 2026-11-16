@@ -14,6 +14,7 @@ import '../domain/stroke_model.dart';
 import 'brush_renderer.dart';
 import 'sketch_raster.dart';
 import 'smudge_engine.dart';
+import 'stroke_clip.dart';
 
 /// A temporary transform shown while the user is adjusting a layer. The
 /// stored strokes are untouched until the transform is confirmed.
@@ -356,12 +357,23 @@ class LayerCompositor {
   void _replay(Canvas canvas, SketchStroke stroke) {
     final brush = doc.brushes[stroke.brushKey];
     if (brush == null) return;
-    if (stroke.alphaLock) {
+    _paintClipped(canvas, stroke, brush, stroke.alphaLock);
+  }
+
+  void _paintClipped(Canvas canvas, SketchStroke stroke, BrushPreset brush, bool alphaLock) {
+    void clipped() => StrokeClip.paint(
+          canvas,
+          _docRect,
+          stroke.clip,
+          () => BrushRenderer.paintStroke(canvas, stroke, brush),
+          erase: brush.erase,
+        );
+    if (alphaLock) {
       canvas.saveLayer(null, Paint()..blendMode = ui.BlendMode.srcATop);
-      BrushRenderer.paintStroke(canvas, stroke, brush);
+      clipped();
       canvas.restore();
     } else {
-      BrushRenderer.paintStroke(canvas, stroke, brush);
+      clipped();
     }
   }
 
@@ -375,18 +387,21 @@ class LayerCompositor {
       final raster = layer == null ? null : _content[layer.id];
       final source = raster?.base;
       if (raster != null && source != null) {
+        final clip = live.stroke.clip;
+        final box = clip == null
+            ? null
+            : StrokeClip.docBounds(clip, doc.width.toDouble(), doc.height.toDouble());
+        if (box != null) {
+          canvas.save();
+          canvas.clipRect(box);
+        }
         SmudgeEngine.paintOver(
             canvas, live.stroke, live.brush, source, raster.scale);
+        if (box != null) canvas.restore();
       }
       return;
     }
-    if (alphaLock && !live.brush.erase) {
-      canvas.saveLayer(null, Paint()..blendMode = ui.BlendMode.srcATop);
-      BrushRenderer.paintStroke(canvas, live.stroke, live.brush);
-      canvas.restore();
-    } else {
-      BrushRenderer.paintStroke(canvas, live.stroke, live.brush);
-    }
+    _paintClipped(canvas, live.stroke, live.brush, alphaLock && !live.brush.erase);
   }
 
   /// Multiplies the current layer by the mask (white shows, black hides).

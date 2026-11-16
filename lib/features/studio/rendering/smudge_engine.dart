@@ -43,8 +43,17 @@ abstract final class SmudgeEngine {
         ..color = Color.fromRGBO(0, 0, 0, op.strength)
         ..maskFilter = mask;
       canvas.drawCircle(Offset(op.x, op.y), op.radius, erase);
-      // Lay the source patch down, shifted by (dst - src).
-      canvas.saveLayer(bounds, Paint()..color = Color.fromRGBO(0, 0, 0, op.strength));
+      // Lay the source patch down, shifted by (dst - src). The patch is ADDED
+      // (BlendMode.plus) to the room made above: dst*(1-s) + src*s is an exact
+      // mix of the two colours and keeps the alpha at 100% on opaque paint.
+      // (Compositing it with the normal src-over lost alpha on every dab, which
+      // let the white page show through: that was the "whitening".)
+      canvas.saveLayer(
+        bounds,
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, op.strength)
+          ..blendMode = BlendMode.plus,
+      );
       canvas.save();
       canvas.translate(op.x - op.sx, op.y - op.sy);
       patch.maskFilter = mask;

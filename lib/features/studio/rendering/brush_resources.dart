@@ -65,6 +65,34 @@ abstract final class BrushResources {
     });
   }
 
+  static final Map<String, ui.Image> _sprites = {};
+
+  /// A white, anti-aliased [w]x[h] sprite of any tip shape, cached by [key].
+  /// Brushes batch thousands of dabs into one atlas draw call with these.
+  static ui.Image? sprite(String key, int w, int h, void Function(Canvas canvas) draw) {
+    if (!imagesEnabled) return null;
+    final cached = _sprites[key];
+    if (cached != null) return cached;
+    try {
+      if (_sprites.length > 80) {
+        for (final image in _sprites.values) {
+          image.dispose();
+        }
+        _sprites.clear();
+      }
+      final recorder = ui.PictureRecorder();
+      draw(Canvas(recorder));
+      final picture = recorder.endRecording();
+      final image = picture.toImageSync(w, h);
+      picture.dispose();
+      _sprites[key] = image;
+      return image;
+    } catch (error, stack) {
+      AppLog.error('Brush sprite $key failed', error: error, stackTrace: stack);
+      return null;
+    }
+  }
+
   static ui.Image? _tip(String key, void Function(Canvas, double) draw) {
     final cached = _tips[key];
     if (cached != null) return cached;

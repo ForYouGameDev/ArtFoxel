@@ -160,6 +160,23 @@ void _stampDabs(
 }) {
   final shape = tip ?? brush.tip;
   final soft = shape == TipShape.round && brush.hardness < 0.97;
+
+  // Fast path for EVERY tip shape (round, square, star, flower, leaf...):
+  // one cached sprite + one batched atlas draw instead of a save / rotate /
+  // scale / drawPath per dab. This is what keeps the many-coloured and
+  // shaped brushes smooth (each dab keeps its own colour in the atlas).
+  var biggest = 0.0;
+  for (final dab in dabs) {
+    if (dab.size > biggest) biggest = dab.size;
+  }
+  final sprite = _spriteFor(shape, soft, brush, biggest * sizeScale);
+  if (sprite != null) {
+    final paint = Paint()..isAntiAlias = true;
+    if (brush.erase) paint.blendMode = BlendMode.dstOut;
+    _stampAtlas(canvas, dabs, brush, sprite, paint, alphaScale, sizeScale);
+    return;
+  }
+
   ui.Image? image;
   if (soft) {
     image = BrushResources.softTip(brush.hardness);
@@ -249,6 +266,61 @@ void _stampDabs(
     }
     canvas.restore();
   }
+}
+
+Path? _pathFor(TipShape shape) => switch (shape) {
+      TipShape.diamond => _unitDiamond,
+      TipShape.star => _unitStar,
+      TipShape.triangle => _unitTriangle,
+      TipShape.leaf => _unitLeaf,
+      TipShape.flower => _unitFlower,
+      TipShape.blade => _unitBlade,
+      TipShape.flame => _unitFlame,
+      _ => null,
+    };
+
+/// The cached white sprite for a tip, sized for the biggest dab of the stroke.
+/// Null when images are off (tests) or creation failed: the caller then draws
+/// dab by dab.
+ui.Image? _spriteFor(TipShape shape, bool soft, BrushPreset brush, double biggest) {
+  if (!BrushResources.imagesEnabled) return null;
+  final s = biggest <= 48 ? 64 : (biggest <= 110 ? 128 : 256);
+  final h = math.max(2, (s * brush.roundness).round());
+  final kind = soft ? 'soft${(brush.hardness * 10).round()}' : shape.name;
+  final key = '$kind|$s|$h';
+  return BrushResources.sprite(key, s, h, (canvas) {
+    final box = Rect.fromLTWH(0, 0, s.toDouble(), h.toDouble());
+    final paint = Paint()
+      ..isAntiAlias = true
+      ..color = const Color(0xFFFFFFFF);
+    if (soft || shape == TipShape.speckle) {
+      final tip = soft ? BrushResources.softTip(brush.hardness) : BrushResources.speckleTip();
+      if (tip == null) return;
+      canvas.drawImageRect(
+        tip,
+        Rect.fromLTWH(0, 0, tip.width.toDouble(), tip.height.toDouble()),
+        box,
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+      return;
+    }
+    switch (shape) {
+      case TipShape.square:
+        canvas.drawRect(box, paint);
+      case TipShape.round:
+        canvas.drawOval(box, paint);
+      default:
+        final path = _pathFor(shape);
+        if (path == null) {
+          canvas.drawOval(box, paint);
+          return;
+        }
+        canvas
+          ..translate(s / 2, h / 2)
+          ..scale(s.toDouble(), h.toDouble())
+          ..drawPath(path, paint);
+    }
+  });
 }
 
 void _stampAtlas(
