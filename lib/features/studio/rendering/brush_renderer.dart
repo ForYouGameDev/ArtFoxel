@@ -362,7 +362,10 @@ void _stampAtlas(
     colors[k] = brush.erase ? (a << 24) : ((a << 24) | (dab.colorArgb & 0x00FFFFFF));
     k++;
   }
-  canvas.drawRawAtlas(image, transforms, rects, colors, BlendMode.srcIn, null, paint);
+  // Sprites are white, so modulate (white x colour = colour, alpha x alpha).
+  // modulate is symmetric, so it does not matter which of sprite/colour the
+  // engine treats as source. srcIn here made every brush come out white.
+  canvas.drawRawAtlas(image, transforms, rects, colors, BlendMode.modulate, null, paint);
 }
 
 Path _smoothPath(List<StrokePoint> points) {
