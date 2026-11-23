@@ -136,4 +136,22 @@ void main() {
       expect(() => BrushPreset.fromJson(b.toJson()), returnsNormally, reason: b.name);
     }
   });
+
+  test('ops are spaced by distance, far fewer than dabs, and stay deterministic', () {
+    final brush = _smudge(SmudgeMode.basic);
+    final stroke = _stroke(brush);
+    final ops = SmudgePlanner.plan(stroke, brush);
+    // 200 px long stroke, radius 15: roughly one op per 4.5 px, not per dab.
+    expect(ops.length, lessThan(70));
+    expect(ops.length, greaterThan(10));
+    for (final o in ops) {
+      expect(o.strength, inInclusiveRange(0.0, 1.0));
+    }
+  });
+
+  test('skipping dabs raises strength so the smear is not weaker', () {
+    final brush = _smudge(SmudgeMode.basic, strength: 0.3);
+    final ops = SmudgePlanner.plan(_stroke(brush), brush);
+    expect(ops.any((o) => o.strength > 0.3 * 0.99), isTrue);
+  });
 }

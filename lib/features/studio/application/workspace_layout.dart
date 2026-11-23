@@ -29,7 +29,7 @@ enum SideTool {
   brush('Brush', beginner: true),
   pencil('Pencil', beginner: true),
   eraser('Eraser', beginner: true),
-  smudge('Smudge', beginner: false),
+  smudge('Smudge', beginner: true),
   selection('Selection', beginner: false),
   shapes('Shapes and fills', beginner: false),
   eyedropper('Eyedropper', beginner: true),

@@ -114,12 +114,29 @@ abstract final class SmudgePlanner {
     fdy /= fl;
 
     final pickup = math.max(brush.pickup, spec.minPickup);
-    final stride = math.max(1, (n * spec.lanes / maxOps).ceil());
-    final boost = math.min(1.6, 1 + (stride - 1) * 0.12);
     final ops = <SmudgeOp>[];
 
-    for (var i = 1; i < n; i += stride) {
+    // Ops are placed by DISTANCE (about a third of a radius apart) instead of
+    // one per brush dab. Dabs sit ~1/10 of the brush size apart, so using all
+    // of them piled up 3-5x more GPU work than needed (this was the lag). The
+    // strength of every op is raised to stand in for the dabs it skips, so
+    // the smear looks the same.
+    final total = cumulative.last;
+    final laneCount = math.max(1, spec.lanes);
+    final capGap = total / math.max(1, maxOps ~/ laneCount);
+    var lastCum = -1e18;
+    var lastIndex = 0;
+
+    for (var i = 1; i < n; i++) {
       final d = dabs[i];
+      final gapNeeded = math.max(
+        capGap,
+        math.max(1.2, math.max(0.75, d.size / 2 * spec.radiusMul) * 0.3),
+      );
+      if (i != n - 1 && cumulative[i] - lastCum < gapNeeded) continue;
+      final skipped = math.min(6, math.max(1, i - lastIndex));
+      lastIndex = i;
+      lastCum = cumulative[i];
       final back = dabs[math.max(0, i - 3)];
       var hx = d.x - back.x;
       var hy = d.y - back.y;
@@ -134,9 +151,11 @@ abstract final class SmudgePlanner {
       final px = -hy; // perpendicular
       final py = hx;
       final radius = math.max(0.75, d.size / 2 * spec.radiusMul);
-      final strength = (brush.smudgeStrength * spec.strength * d.alpha * boost)
+      final single = (brush.smudgeStrength * spec.strength * d.alpha)
           .clamp(0.0, 1.0)
           .toDouble();
+      final strength =
+          (1 - math.pow(1 - single, skipped)).clamp(0.0, 1.0).toDouble();
       if (strength <= 0.005) continue;
 
       // Source point: along the path `lag` behind, or straight behind the

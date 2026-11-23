@@ -414,7 +414,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
         SideTool.filters => Icons.tune_rounded,
       };
 
+  /// The smudge brush used last, so the tool comes back with it.
+  BrushPreset? _lastSmudge;
+
   void _tap(SideTool tool) {
+    if (c.brush.engine == BrushEngineKind.smudge) _lastSmudge = c.brush;
     final override = widget.toolOverrides[tool];
     if (override != null) {
       override();
@@ -435,7 +439,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       case SideTool.eraser:
         _toggleEraser();
       case SideTool.smudge:
-        c.selectBrush(BuiltInBrushes.byId('builtin.basic_smudge') ?? BuiltInBrushes.defaultBrush);
+        if (_selected(tool)) {
+          // Second tap: pick another smudge brush, like the brush tool.
+          showBrushPicker(context, c);
+        } else {
+          c.selectBrush(_lastSmudge ??
+              BuiltInBrushes.byId('builtin.basic_smudge') ??
+              BuiltInBrushes.defaultBrush);
+        }
       case SideTool.shapes:
         showShapeSheet(context, c);
       case SideTool.eyedropper:
@@ -645,7 +656,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
       _slider('Opacity', c.opacity, 0.02, 1, c.setOpacity, text: '${(c.opacity * 100).round()}%'),
       if (smudge) ...[
         _slider('Strength', b.smudgeStrength, 0.02, 1, (v) => c.tweakBrush({'smudgeStrength': v})),
-        if (pro) ...[
+        ...[
           _slider('Wetness', b.wetness, 0, 1, (v) => c.tweakBrush({'wetness': v})),
           _slider('Pickup', b.pickup, 0, 1, (v) => c.tweakBrush({'pickup': v})),
           _slider('Deposit', b.deposit, 0, 1, (v) => c.tweakBrush({'deposit': v})),

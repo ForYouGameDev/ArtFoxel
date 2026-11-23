@@ -626,7 +626,10 @@ class SketchController extends ChangeNotifier {
       opacity: opacity,
       flow: flow,
       seed: _seed,
-      points: predicted == null ? live : [...live, predicted],
+      // Smudge never uses prediction: its live preview bakes finished ops.
+      points: predicted == null || brush.engine == BrushEngineKind.smudge
+          ? live
+          : [...live, predicted],
       clip: _activeClip,
     );
   }

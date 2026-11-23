@@ -13,6 +13,7 @@ import '../domain/sketch_document_data.dart';
 import '../domain/stroke_model.dart';
 import 'brush_renderer.dart';
 import 'sketch_raster.dart';
+import '../domain/smudge_planner.dart';
 import 'smudge_engine.dart';
 import 'stroke_clip.dart';
 
@@ -26,6 +27,23 @@ class TransformPreview {
 }
 
 /// The stroke currently being drawn (not yet part of the document).
+/// Live smudge preview state: ops already baked into [acc] are not re-drawn
+/// on every frame.
+class _LiveSmudge {
+  _LiveSmudge(this.layerId, this.seed, this.source);
+
+  final String layerId;
+  final int seed;
+  final ui.Image source;
+  ui.Image? acc;
+  int applied = 0;
+
+  void dispose() {
+    acc?.dispose();
+    acc = null;
+  }
+}
+
 class LiveStroke {
   const LiveStroke({
     required this.layerId,
@@ -131,6 +149,8 @@ class LayerCompositor {
   }
 
   void dispose() {
+    _liveSmudge?.dispose();
+    _liveSmudge = null;
     invalidateAll();
     for (final image in _images.values) {
       image.dispose();
@@ -218,8 +238,16 @@ class LayerCompositor {
     LiveStroke? live,
     TransformPreview? preview,
   }) {
+    _liveSmudgeSeen = false;
     _paintChildren(canvas, null, live, preview);
+    if (!_liveSmudgeSeen && _liveSmudge != null) {
+      _liveSmudge!.dispose();
+      _liveSmudge = null;
+    }
   }
+
+  _LiveSmudge? _liveSmudge;
+  bool _liveSmudgeSeen = false;
 
   /// Paints one layer (or group) alone, for thumbnails.
   void paintAlone(Canvas canvas, SketchLayerData layer) {
@@ -384,24 +412,84 @@ class LayerCompositor {
     SketchLayerData? layer,
   ]) {
     if (live.brush.engine == BrushEngineKind.smudge) {
-      final raster = layer == null ? null : _content[layer.id];
-      final source = raster?.base;
-      if (raster != null && source != null) {
-        final clip = live.stroke.clip;
-        final box = clip == null
-            ? null
-            : StrokeClip.docBounds(clip, doc.width.toDouble(), doc.height.toDouble());
-        if (box != null) {
-          canvas.save();
-          canvas.clipRect(box);
-        }
-        SmudgeEngine.paintOver(
-            canvas, live.stroke, live.brush, source, raster.scale);
-        if (box != null) canvas.restore();
-      }
+      _paintLiveSmudge(canvas, live, layer);
       return;
     }
     _paintClipped(canvas, live.stroke, live.brush, alphaLock && !live.brush.erase);
+  }
+
+  void _paintLiveSmudge(Canvas canvas, LiveStroke live, SketchLayerData? layer) {
+    final raster = layer == null ? null : _content[layer.id];
+    final source = raster?.base;
+    if (layer == null || raster == null || source == null) return;
+    final ops = SmudgePlanner.plan(live.stroke, live.brush);
+    if (ops.isEmpty) return;
+    final clip = live.stroke.clip;
+    final box = clip == null
+        ? null
+        : StrokeClip.docBounds(clip, doc.width.toDouble(), doc.height.toDouble());
+
+    void draw(Canvas c, List<SmudgeOp> list) {
+      if (list.isEmpty) return;
+      if (box != null) {
+        c.save();
+        c.clipRect(box);
+      }
+      SmudgeEngine.paintOps(c, list, source, raster.scale);
+      if (box != null) c.restore();
+    }
+
+    // Layers with pasted images or shapes keep the simple (slower) replay,
+    // because the baked image only knows the brush strokes.
+    if (layer.displayImage != null || layer.shapes.isNotEmpty) {
+      draw(canvas, ops);
+      return;
+    }
+
+    try {
+      var cache = _liveSmudge;
+      if (cache == null ||
+          cache.layerId != layer.id ||
+          cache.seed != live.stroke.seed ||
+          !identical(cache.source, source) ||
+          cache.applied > ops.length) {
+        cache?.dispose();
+        cache = _liveSmudge = _LiveSmudge(layer.id, live.stroke.seed, source);
+      }
+      _liveSmudgeSeen = true;
+      // The newest ops can still change as the stroke grows, so keep a tail
+      // un-baked and re-draw only that tail each frame.
+      final stable = ops.length - 8;
+      if (stable - cache.applied >= 12) {
+        final next = SmudgeEngine.bake(
+          cache.acc ?? source,
+          ops.sublist(cache.applied, stable),
+          source,
+          raster.scale,
+          doc.width,
+          doc.height,
+          clipBox: box,
+        );
+        cache.acc?.dispose();
+        cache.acc = next;
+        cache.applied = stable;
+      }
+      final acc = cache.acc;
+      if (acc != null) {
+        canvas.drawImageRect(
+          acc,
+          Rect.fromLTWH(0, 0, acc.width.toDouble(), acc.height.toDouble()),
+          _docRect,
+          Paint()
+            ..blendMode = ui.BlendMode.src
+            ..filterQuality = FilterQuality.medium,
+        );
+      }
+      draw(canvas, ops.sublist(cache.applied));
+    } catch (error, stack) {
+      AppLog.error('Live smudge preview failed', error: error, stackTrace: stack);
+      draw(canvas, ops);
+    }
   }
 
   /// Multiplies the current layer by the mask (white shows, black hides).
