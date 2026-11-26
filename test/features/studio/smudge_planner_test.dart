@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:artfoxel/features/studio/domain/brush_preset.dart';
 import 'package:artfoxel/features/studio/domain/builtin_brushes.dart';
 import 'package:artfoxel/features/studio/domain/smudge_planner.dart';
@@ -161,9 +163,12 @@ void main() {
     final a = SmudgePlanner.plan(_stroke(ibis), ibis);
     final b = SmudgePlanner.plan(_stroke(basic), basic);
     expect(a.length, greaterThan(b.length * 2));
-    // The farthest source of a step comes first and trails further behind.
-    final far = (a[3].x - a[3].sx).abs();
-    final near = (a[5].x - a[5].sx).abs();
-    expect(far, greaterThan(near));
+    // Each step is [farthest, middle, nearest] source. Look at a step in the
+    // middle of the stroke (early steps are capped by the distance so far).
+    final mid = (a.length ~/ 3 ~/ 2) * 3;
+    double dist(SmudgeOp o) =>
+        math.sqrt(math.pow(o.x - o.sx, 2) + math.pow(o.y - o.sy, 2));
+    expect(dist(a[mid]), greaterThan(dist(a[mid + 2])));
+    expect(dist(a[mid + 1]), greaterThan(dist(a[mid + 2])));
   });
 }
