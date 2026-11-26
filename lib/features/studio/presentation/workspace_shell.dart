@@ -444,6 +444,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
           showBrushPicker(context, c);
         } else {
           c.selectBrush(_lastSmudge ??
+              BuiltInBrushes.byId('builtin.ibis_smudge') ??
               BuiltInBrushes.byId('builtin.basic_smudge') ??
               BuiltInBrushes.defaultBrush);
         }

@@ -48,7 +48,8 @@ enum SmudgeMode {
   colorMixing('Color mixing smudge'),
   texture('Texture smudge'),
   directional('Directional smudge'),
-  blend('Blend smudge');
+  blend('Blend smudge'),
+  ibis('Finger smudge (Ibis style)');
 
   const SmudgeMode(this.label);
   final String label;

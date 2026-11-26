@@ -154,4 +154,16 @@ void main() {
     final ops = SmudgePlanner.plan(_stroke(brush), brush);
     expect(ops.any((o) => o.strength > 0.3 * 0.99), isTrue);
   });
+
+  test('Ibis style smudge drags paint from several trailing points', () {
+    final ibis = _smudge(SmudgeMode.ibis);
+    final basic = _smudge(SmudgeMode.basic);
+    final a = SmudgePlanner.plan(_stroke(ibis), ibis);
+    final b = SmudgePlanner.plan(_stroke(basic), basic);
+    expect(a.length, greaterThan(b.length * 2));
+    // The farthest source of a step comes first and trails further behind.
+    final far = (a[3].x - a[3].sx).abs();
+    final near = (a[5].x - a[5].sx).abs();
+    expect(far, greaterThan(near));
+  });
 }

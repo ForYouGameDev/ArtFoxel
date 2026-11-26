@@ -48,6 +48,7 @@ class _Spec {
     this.fixedDirection = false,
     this.neighbours = false,
     this.minPickup = 0,
+    this.carryLags = 1,
   });
 
   final double radiusMul;
@@ -62,6 +63,10 @@ class _Spec {
   final bool fixedDirection;
   final bool neighbours;
   final double minPickup;
+
+  /// Number of trailing sources blended per step (1 = a single patch).
+  /// More lags drag paint further along the path.
+  final int carryLags;
 }
 
 const Map<SmudgeMode, _Spec> _specs = {
@@ -75,6 +80,9 @@ const Map<SmudgeMode, _Spec> _specs = {
   SmudgeMode.texture: _Spec(lag: 0.9, softness: 0.1, lanes: 2, jitter: 0.5),
   SmudgeMode.directional: _Spec(lag: 1.4, softness: 0.3, fixedDirection: true),
   SmudgeMode.blend: _Spec(lag: 0, softness: 0.8, strength: 0.7, neighbours: true),
+  // Ibis Paint style finger smudge: soft round tip, paint is dragged a long
+  // way behind the finger and fades out gradually.
+  SmudgeMode.ibis: _Spec(radiusMul: 1.1, lag: 0.85, softness: 0.8, strength: 0.9, carryLags: 3),
 };
 
 /// Turns a smudge stroke into pixel-moving operations. Pure and deterministic
@@ -122,7 +130,7 @@ abstract final class SmudgePlanner {
     // strength of every op is raised to stand in for the dabs it skips, so
     // the smear looks the same.
     final total = cumulative.last;
-    final laneCount = math.max(1, spec.lanes);
+    final laneCount = math.max(1, math.max(spec.lanes, spec.carryLags));
     final capGap = total / math.max(1, maxOps ~/ laneCount);
     var lastCum = -1e18;
     var lastIndex = 0;
@@ -196,6 +204,22 @@ abstract final class SmudgePlanner {
           ));
         }
         continue;
+      }
+
+      // Far trailing sources first, so the nearest one is laid on top and the
+      // paint keeps being dragged along the path (long smear).
+      for (var k = spec.carryLags; k >= 2; k--) {
+        final dist = math.min(k * spec.lag * radius * wet, cumulative[i]);
+        final p = _pointAt(dabs, cumulative, cumulative[i] - dist);
+        ops.add(SmudgeOp(
+          x: d.x,
+          y: d.y,
+          sx: p.$1,
+          sy: p.$2,
+          radius: radius,
+          strength: strength * (k == 2 ? 0.6 : 0.35),
+          softness: spec.softness,
+        ));
       }
 
       final lanes = spec.lanes;

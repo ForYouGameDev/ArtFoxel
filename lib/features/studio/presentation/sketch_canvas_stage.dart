@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -8,6 +9,8 @@ import '../application/sketch_controller.dart';
 import '../domain/canvas_document.dart';
 import '../domain/canvas_input.dart';
 import '../domain/canvas_viewport.dart';
+import 'brush_preview.dart';
+import 'precision_window.dart';
 
 class SketchCanvasStage extends StatefulWidget {
   const SketchCanvasStage({
@@ -49,9 +52,58 @@ class _SketchCanvasStageState extends State<SketchCanvasStage> {
   int? _eyedropperPointer;
   int? _selectionPointer;
 
+  // Brush size preview (shown briefly while the size changes).
+  double? _lastSize;
+  bool _sizePreview = false;
+  Timer? _sizeTimer;
+
+  // Floating magnified drawing window.
+  bool _precision = false;
+  Offset _precisionFocus = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _attach(widget.controller);
+  }
+
+  void _attach(SketchController? controller) {
+    _lastSize = controller?.size;
+    controller?.addListener(_onController);
+  }
+
+  void _onController() {
+    final c = widget.controller;
+    if (c == null || !mounted) return;
+    final size = c.size;
+    if (_lastSize != null && size != _lastSize) {
+      _lastSize = size;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _sizePreview = true);
+        _sizeTimer?.cancel();
+        _sizeTimer = Timer(const Duration(milliseconds: 1300), () {
+          if (mounted) setState(() => _sizePreview = false);
+        });
+      });
+    }
+    _lastSize = size;
+  }
+
+  @override
+  void dispose() {
+    widget.controller?.removeListener(_onController);
+    _sizeTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(covariant SketchCanvasStage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.removeListener(_onController);
+      _attach(widget.controller);
+    }
     if (oldWidget.document != widget.document) {
       _viewport = null;
     }
@@ -91,7 +143,7 @@ class _SketchCanvasStageState extends State<SketchCanvasStage> {
                         padding: _fitPadding(size),
                       )
                     : _viewport!.withViewportSize(size);
-                return Listener(
+                final surface = Listener(
                   key: _canvasKey,
                   behavior: HitTestBehavior.opaque,
                   onPointerDown: (event) => _handlePointerDown(event, viewport),
@@ -150,6 +202,14 @@ class _SketchCanvasStageState extends State<SketchCanvasStage> {
                     ),
                   ),
                 );
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    surface,
+                    if (_sizePreview && widget.controller != null)
+                      _sizePreviewOverlay(widget.controller!, viewport.zoom, size),
+                  ],
+                );
               },
             ),
           ),
@@ -172,6 +232,14 @@ class _SketchCanvasStageState extends State<SketchCanvasStage> {
                   },
                 ),
                 const SizedBox(height: ArtFoxelSpacing.xs),
+                if (widget.controller != null) ...[
+                  _ViewportAction(
+                    icon: _precision ? Icons.zoom_out_map_rounded : Icons.zoom_in_map_rounded,
+                    tooltip: 'Zoom window (draw in tiny places)',
+                    onPressed: _togglePrecision,
+                  ),
+                  const SizedBox(height: ArtFoxelSpacing.xs),
+                ],
                 _ViewportAction(
                   icon: Icons.center_focus_strong_rounded,
                   tooltip: 'Reset view',
@@ -183,6 +251,14 @@ class _SketchCanvasStageState extends State<SketchCanvasStage> {
               ],
             ),
           ),
+          if (_precision && widget.controller != null)
+            PrecisionWindow(
+              controller: widget.controller!,
+              document: widget.document,
+              focus: _precisionFocus,
+              painterFor: (v) => _CanvasSurfacePainter(v, widget.controller),
+              onClose: () => setState(() => _precision = false),
+            ),
           Positioned(
             left: ArtFoxelSpacing.sm,
             bottom: ArtFoxelSpacing.sm,
@@ -196,6 +272,57 @@ class _SketchCanvasStageState extends State<SketchCanvasStage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _togglePrecision() {
+    if (_precision) {
+      setState(() => _precision = false);
+      return;
+    }
+    final viewport = _currentViewport();
+    final centre = Offset(viewport.viewportSize.width / 2, viewport.viewportSize.height / 2);
+    setState(() {
+      _precisionFocus = viewport.screenToDocument(centre);
+      _precision = true;
+    });
+  }
+
+  /// A circle the size the brush will paint, plus a sample stroke, shown in
+  /// the middle of the canvas while the size slider moves.
+  Widget _sizePreviewOverlay(SketchController c, double zoom, Size area) {
+    final diameter = (c.size * zoom).clamp(4.0, math.min(area.width, area.height) * 0.92).toDouble();
+    final colour = Color(c.colorArgb);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return IgnorePointer(
+      child: Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: diameter,
+            height: diameter,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colour.withValues(alpha: (0.25 + 0.5 * c.opacity).clamp(0.0, 1.0)),
+              border: Border.all(color: onSurface.withValues(alpha: .75), width: 1.5),
+            ),
+          ),
+          const SizedBox(height: 8),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                BrushPreview(brush: c.brush, width: 120, height: 32),
+                Text('${c.size.round()} px', style: Theme.of(context).textTheme.labelSmall),
+              ]),
+            ),
+          ),
+        ]),
       ),
     );
   }
