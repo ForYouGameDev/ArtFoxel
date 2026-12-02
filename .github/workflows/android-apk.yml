@@ -50,10 +50,36 @@ jobs:
       - name: Run tests
         run: flutter test --no-pub
 
+      - name: Prepare release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Release key found: build will be signed for updates and Play Store."
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "::warning::No signing secrets in pull request builds; using the debug key."
+          else
+            echo "::error::Signing secrets are missing (see docs/RELEASE_AND_UPDATES.md). An APK signed with a throwaway key cannot update an installed app."
+            exit 1
+          fi
+
+      # versionCode must grow with every build or Android/Play reject the
+      # update. The CI run number only ever increases. versionName comes
+      # from pubspec.yaml (the part before the +).
       - name: Build release APK and app bundle
         run: |
-          flutter build apk --release --no-pub
-          flutter build appbundle --release --no-pub
+          flutter build apk --release --no-pub --build-number=${{ github.run_number }}
+          flutter build appbundle --release --no-pub --build-number=${{ github.run_number }}
 
       - name: Name release files
         run: |
@@ -61,14 +87,9 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "release/Art Foxel.apk"
           cp build/app/outputs/bundle/release/app-release.aab "release/Art Foxel.aab"
 
-      - name: Upload Art Foxel APK and AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: Art-Foxel-${{ github.sha }}
-          path: release/
-          if-no-files-found: error
-          retention-days: 14
-
+      # No upload-artifact step on purpose: Actions artifact storage on free
+      # plans fills up and then fails every run. The APK and AAB are published
+      # to GitHub Releases below (main pushes and tags).
       - name: Publish APK and AAB to GitHub Releases
         if: github.event_name != 'pull_request'
         env:
