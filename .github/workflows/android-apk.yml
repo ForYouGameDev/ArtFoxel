@@ -77,6 +77,9 @@ jobs:
       # update. The CI run number only ever increases. versionName comes
       # from pubspec.yaml (the part before the +).
       - name: Build release APK and app bundle
+        env:
+          # Pull requests have no secrets; they may use the debug key.
+          ALLOW_DEBUG_SIGNING: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
         run: |
           flutter build apk --release --no-pub --build-number=${{ github.run_number }}
           flutter build appbundle --release --no-pub --build-number=${{ github.run_number }}
@@ -86,6 +89,16 @@ jobs:
           mkdir -p release
           cp build/app/outputs/flutter-apk/app-release.apk "release/Art Foxel.apk"
           cp build/app/outputs/bundle/release/app-release.aab "release/Art Foxel.aab"
+
+      # Shows which key signed the APK. Every release must show the SAME
+      # SHA256 here, otherwise phones refuse the update (package conflict).
+      - name: Show APK signing certificate
+        run: |
+          keytool -printcert -jarfile "release/Art Foxel.apk" | grep -E "Owner|SHA256" | head -4 | tee cert.txt
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && grep -q "Android Debug" cert.txt; then
+            echo "::error::The APK is signed with the debug key. Updates would conflict."
+            exit 1
+          fi
 
       # No upload-artifact step on purpose: Actions artifact storage on free
       # plans fills up and then fails every run. The APK and AAB are published
