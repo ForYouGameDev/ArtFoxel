@@ -129,6 +129,12 @@ abstract final class SmudgePlanner {
     // of them piled up 3-5x more GPU work than needed (this was the lag). The
     // strength of every op is raised to stand in for the dabs it skips, so
     // the smear looks the same.
+    final quality = switch (brush.smudgeQuality) {
+      SmudgeQuality.low => 0.5,
+      SmudgeQuality.balanced => 0.3,
+      SmudgeQuality.high => 0.2,
+    };
+    final softness = brush.smudgeSoftness >= 0 ? brush.smudgeSoftness : spec.softness;
     final total = cumulative.last;
     final laneCount = math.max(1, math.max(spec.lanes, spec.carryLags));
     final capGap = total / math.max(1, maxOps ~/ laneCount);
@@ -139,7 +145,7 @@ abstract final class SmudgePlanner {
       final d = dabs[i];
       final gapNeeded = math.max(
         capGap,
-        math.max(1.2, math.max(0.75, d.size / 2 * spec.radiusMul) * 0.3),
+        math.max(1.2, math.max(0.75, d.size / 2 * spec.radiusMul) * quality),
       );
       if (i != n - 1 && cumulative[i] - lastCum < gapNeeded) continue;
       final skipped = math.min(6, math.max(1, i - lastIndex));
@@ -168,7 +174,10 @@ abstract final class SmudgePlanner {
 
       // Source point: along the path `lag` behind, or straight behind the
       // locked direction.
-      final wet = 0.5 + 1.5 * brush.wetness;
+      final pressurePick = 1 - brush.pressurePickup + brush.pressurePickup * d.alpha;
+      // Continuous pickup: more pickup drags paint from further behind.
+      final wet = (0.5 + 1.5 * brush.wetness) *
+          (brush.pickupContinuous ? 1 + pickup * pressurePick : 1);
       final lagDist = math.min(spec.lag * radius * wet, cumulative[i]);
       double sx;
       double sy;
@@ -180,9 +189,10 @@ abstract final class SmudgePlanner {
         sx = p.$1;
         sy = p.$2;
       }
-      if (pickup > 0) {
-        // Carry colour from where the stroke began; fades with distance.
-        final carry = pickup * math.exp(-cumulative[i] / (radius * 14));
+      if (pickup > 0 && !brush.pickupContinuous) {
+        // "Initial pickup": carry colour from where the stroke began; fades
+        // with distance. (Continuous pickup keeps sampling along the path.)
+        final carry = pickup * pressurePick * math.exp(-cumulative[i] / (radius * 14));
         sx += (dabs[0].x - sx) * carry;
         sy += (dabs[0].y - sy) * carry;
       }
@@ -198,7 +208,7 @@ abstract final class SmudgePlanner {
             sy: d.y + py * side * radius * 0.7,
             radius: radius,
             strength: strength * 0.5,
-            softness: spec.softness,
+            softness: softness,
             deposit: side < 0 ? deposit : 0,
             depositColor: stroke.colorArgb,
           ));
@@ -218,7 +228,7 @@ abstract final class SmudgePlanner {
           sy: p.$2,
           radius: radius,
           strength: strength * (k == 2 ? 0.6 : 0.35),
-          softness: spec.softness,
+          softness: softness,
         ));
       }
 
@@ -242,7 +252,7 @@ abstract final class SmudgePlanner {
           sy: sy + py * offset + jy,
           radius: laneRadius,
           strength: laneStrength,
-          softness: spec.softness,
+          softness: softness,
           deposit: lane == 0 ? deposit : 0,
           depositColor: stroke.colorArgb,
         ));

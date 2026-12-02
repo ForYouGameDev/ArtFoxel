@@ -36,6 +36,17 @@ enum BrushEngineKind {
   final String label;
 }
 
+/// Processing quality of a smudge brush. Lower quality places fewer, bigger
+/// steps and feeds back less often, which is cheaper on weak devices.
+enum SmudgeQuality {
+  low('Low (fast)'),
+  balanced('Balanced'),
+  high('High (best blending)');
+
+  const SmudgeQuality(this.label);
+  final String label;
+}
+
 /// How a smudge brush moves pixels. Each mode changes the geometry of what
 /// is picked up and where it is put down, not just a strength number.
 enum SmudgeMode {
@@ -182,6 +193,10 @@ abstract final class BrushParams {
         group: 'Smudge', visibleFor: _smudgeOnly),
     BrushParam('deposit', 'Colour deposition (brush colour)', 0, 1,
         group: 'Smudge', visibleFor: _smudgeOnly),
+    BrushParam('pressurePickup', 'Pressure → pickup', 0, 1,
+        group: 'Smudge', visibleFor: _smudgeOnly),
+    BrushParam('smudgeSoftness', 'Edge softness (-1 = mode default)', -1, 1,
+        group: 'Smudge', visibleFor: _smudgeOnly),
     BrushParam('stabilization', 'Default stabilization', 0, 1,
         group: 'Stabilization'),
   ];
@@ -236,6 +251,10 @@ class BrushPreset {
     this.wetness = 0.3,
     this.pickup = 0,
     this.deposit = 0,
+    this.smudgeQuality = SmudgeQuality.balanced,
+    this.pickupContinuous = true,
+    this.pressurePickup = 0,
+    this.smudgeSoftness = -1,
     this.preserveCorners = true,
     this.predict = false,
   });
@@ -300,6 +319,19 @@ class BrushPreset {
   final SmudgeMode smudgeMode;
   final double smudgeStrength;
   final double wetness;
+
+  /// Step spacing / feedback quality of a smudge brush.
+  final SmudgeQuality smudgeQuality;
+
+  /// true: keeps picking up paint along the whole stroke. false: carries the
+  /// colour from where the stroke began (fading with distance).
+  final bool pickupContinuous;
+
+  /// 0..1: how much pen pressure scales the pickup amount.
+  final double pressurePickup;
+
+  /// 0..1 edge softness, or -1 to use the smudge mode's own softness.
+  final double smudgeSoftness;
   final double pickup;
   final double deposit;
   final bool preserveCorners;
@@ -369,6 +401,10 @@ class BrushPreset {
         'wetness': wetness,
         'pickup': pickup,
         'deposit': deposit,
+        'smudgeQuality': smudgeQuality.name,
+        'pickupContinuous': pickupContinuous,
+        'pressurePickup': pressurePickup,
+        'smudgeSoftness': smudgeSoftness,
         'preserveCorners': preserveCorners,
         'predict': predict,
       };
@@ -479,6 +515,10 @@ class BrushPreset {
       wetness: number('wetness', d.wetness),
       pickup: number('pickup', d.pickup),
       deposit: number('deposit', d.deposit),
+      smudgeQuality: choice('smudgeQuality', SmudgeQuality.values, d.smudgeQuality),
+      pickupContinuous: flag('pickupContinuous', d.pickupContinuous),
+      pressurePickup: number('pressurePickup', d.pressurePickup),
+      smudgeSoftness: number('smudgeSoftness', d.smudgeSoftness),
       preserveCorners: flag('preserveCorners', d.preserveCorners),
       predict: flag('predict', d.predict),
     );

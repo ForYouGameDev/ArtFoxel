@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -31,11 +32,19 @@ abstract final class SmudgeEngine {
     Canvas canvas,
     List<SmudgeOp> ops,
     ui.Image source,
-    double scale,
-  ) {
+    double scale, {
+    Offset origin = Offset.zero,
+  }) {
     if (ops.isEmpty) return;
     final inv = 1 / scale;
-    final matrix = Float64List.fromList(<double>[inv, 0, 0, 0, 0, inv, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    // [origin] is where the image's top-left pixel sits in document units
+    // (non-zero when [source] is a crop of the layer).
+    final matrix = Float64List.fromList(<double>[
+      inv, 0, 0, 0, //
+      0, inv, 0, 0,
+      0, 0, 1, 0,
+      origin.dx, origin.dy, 0, 1,
+    ]);
     final shader = ui.ImageShader(
       source,
       TileMode.decal,
@@ -84,6 +93,133 @@ abstract final class SmudgeEngine {
     );
     picture.dispose();
     return image;
+  }
+
+  /// Steps per feedback batch. Every step of a batch reads the pixels as they
+  /// were before the batch; the NEXT batch reads the result of this one, so
+  /// paint that was pushed along is picked up again and carried further.
+  static int batchSize(SmudgeQuality quality) => switch (quality) {
+        SmudgeQuality.low => 6,
+        SmudgeQuality.balanced => 3,
+        SmudgeQuality.high => 2,
+      };
+
+  /// Pixel rectangle (in raster pixels) a set of ops can touch.
+  static SmudgeWindow? windowFor(
+    List<SmudgeOp> ops,
+    double scale,
+    int rasterWidth,
+    int rasterHeight,
+  ) {
+    if (ops.isEmpty) return null;
+    var l = double.infinity, t = double.infinity;
+    var r = -double.infinity, b = -double.infinity;
+    for (final o in ops) {
+      final reach = o.radius * 1.6 + 3;
+      l = math.min(l, math.min(o.x, o.sx) - reach);
+      t = math.min(t, math.min(o.y, o.sy) - reach);
+      r = math.max(r, math.max(o.x, o.sx) + reach);
+      b = math.max(b, math.max(o.y, o.sy) + reach);
+    }
+    final x0 = (l * scale).floor().clamp(0, rasterWidth);
+    final y0 = (t * scale).floor().clamp(0, rasterHeight);
+    final x1 = (r * scale).ceil().clamp(0, rasterWidth);
+    final y1 = (b * scale).ceil().clamp(0, rasterHeight);
+    if (x1 - x0 < 1 || y1 - y0 < 1) return null;
+    return SmudgeWindow(x0, y0, x1 - x0, y1 - y0);
+  }
+
+  /// Copies [window] out of [source] into a new, small image.
+  static ui.Image cropWindow(ui.Image source, SmudgeWindow window) {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawImageRect(
+      source,
+      Rect.fromLTWH(window.x.toDouble(), window.y.toDouble(),
+          window.width.toDouble(), window.height.toDouble()),
+      Rect.fromLTWH(0, 0, window.width.toDouble(), window.height.toDouble()),
+      Paint()..filterQuality = FilterQuality.none,
+    );
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(window.width, window.height);
+    picture.dispose();
+    return image;
+  }
+
+  /// Applies one batch of [ops] to [win] (a crop at [window]) and returns the
+  /// result as a NEW window image. [win] is not changed or disposed.
+  static ui.Image applyBatch(
+    ui.Image win,
+    SmudgeWindow window,
+    List<SmudgeOp> batch,
+    double scale, {
+    Rect? clipBox,
+  }) {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawImage(win, Offset.zero, Paint()..filterQuality = FilterQuality.none);
+    canvas.save();
+    // Document coordinates -> window pixels.
+    canvas.scale(scale);
+    canvas.translate(-window.x / scale, -window.y / scale);
+    if (clipBox != null) canvas.clipRect(clipBox);
+    paintOps(canvas, batch, win, scale,
+        origin: Offset(window.x / scale, window.y / scale));
+    canvas.restore();
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(window.width, window.height);
+    picture.dispose();
+    return image;
+  }
+
+  /// Puts the smudged [win] back into a copy of [full] (same pixel size).
+  static ui.Image composeBack(ui.Image full, ui.Image win, SmudgeWindow window) {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawImage(full, Offset.zero, Paint()..filterQuality = FilterQuality.none);
+    canvas.drawImageRect(
+      win,
+      Rect.fromLTWH(0, 0, window.width.toDouble(), window.height.toDouble()),
+      Rect.fromLTWH(window.x.toDouble(), window.y.toDouble(),
+          window.width.toDouble(), window.height.toDouble()),
+      Paint()
+        ..blendMode = BlendMode.src
+        ..filterQuality = FilterQuality.none,
+    );
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(full.width, full.height);
+    picture.dispose();
+    return image;
+  }
+
+  /// Renders a whole smudge stroke with feedback and returns a NEW full-size
+  /// image (the caller owns it). Only the stroke's window is processed, never
+  /// the whole canvas. [source] is not changed or disposed.
+  static ui.Image render(
+    ui.Image source,
+    List<SmudgeOp> ops,
+    double scale,
+    SmudgeQuality quality, {
+    Rect? clipBox,
+  }) {
+    final window = windowFor(ops, scale, source.width, source.height);
+    if (window == null) return source.clone();
+    var win = cropWindow(source, window);
+    final size = batchSize(quality);
+    for (var i = 0; i < ops.length; i += size) {
+      final next = applyBatch(
+        win,
+        window,
+        ops.sublist(i, math.min(ops.length, i + size)),
+        scale,
+        clipBox: clipBox,
+      );
+      win.dispose();
+      win = next;
+    }
+    final result = composeBack(source, win, window);
+    win.dispose();
+    return result;
   }
 
   static void _paintOp(Canvas canvas, SmudgeOp op, Paint patch) {
@@ -185,3 +321,123 @@ abstract final class SmudgeEngine {
     }
   }
 }
+
+/// A pixel rectangle of the layer raster.
+class SmudgeWindow {
+  const SmudgeWindow(this.x, this.y, this.width, this.height);
+
+  final int x;
+  final int y;
+  final int width;
+  final int height;
+
+  bool contains(SmudgeWindow other) =>
+      other.x >= x &&
+      other.y >= y &&
+      other.x + other.width <= x + width &&
+      other.y + other.height <= y + height;
+
+  /// A bigger window around this one (so a growing stroke does not rebuild
+  /// the window on every frame).
+  SmudgeWindow grown(double fraction, int maxWidth, int maxHeight) {
+    final dx = (width * fraction).ceil() + 32;
+    final dy = (height * fraction).ceil() + 32;
+    final x0 = math.max(0, x - dx);
+    final y0 = math.max(0, y - dy);
+    final x1 = math.min(maxWidth, x + width + dx);
+    final y1 = math.min(maxHeight, y + height + dy);
+    return SmudgeWindow(x0, y0, x1 - x0, y1 - y0);
+  }
+}
+
+/// Live preview state for the smudge stroke being drawn. Finished batches are
+/// baked once into a window image; each frame only the newest few steps are
+/// drawn on top. Never reads pixels back from the GPU.
+class SmudgeLiveSession {
+  SmudgeLiveSession({
+    required this.layerId,
+    required this.seed,
+    required this.source,
+    required this.scale,
+  });
+
+  final String layerId;
+  final int seed;
+  final ui.Image source;
+  final double scale;
+
+  SmudgeWindow? _window;
+  ui.Image? _win;
+  int _applied = 0;
+
+  /// Steps that may still change as the stroke grows stay un-baked.
+  static const int unstableTail = 8;
+  static const int maxBatchesPerFrame = 6;
+
+  void dispose() {
+    _win?.dispose();
+    _win = null;
+    _window = null;
+    _applied = 0;
+  }
+
+  /// Draws the preview of [ops] into [canvas] (document coordinates).
+  void paint(
+    Canvas canvas,
+    List<SmudgeOp> ops,
+    SmudgeQuality quality, {
+    Rect? clipBox,
+  }) {
+    final needed = SmudgeEngine.windowFor(ops, scale, source.width, source.height);
+    if (needed == null) return;
+    final size = SmudgeEngine.batchSize(quality);
+    final stable = math.max(0, ops.length - unstableTail);
+    final bakeable = (stable ~/ size) * size;
+
+    var window = _window;
+    if (window == null || !window.contains(needed) || _applied > bakeable) {
+      _win?.dispose();
+      window = needed.grown(0.5, source.width, source.height);
+      _window = window;
+      _win = SmudgeEngine.cropWindow(source, window);
+      _applied = 0;
+    }
+    var batches = 0;
+    while (_applied < bakeable && batches < maxBatchesPerFrame) {
+      final next = SmudgeEngine.applyBatch(
+        _win!,
+        window,
+        ops.sublist(_applied, _applied + size),
+        scale,
+        clipBox: clipBox,
+      );
+      _win!.dispose();
+      _win = next;
+      _applied += size;
+      batches++;
+    }
+
+    final win = _win!;
+    final inv = 1 / scale;
+    // Replace the layer pixels inside the window by the baked result...
+    canvas.drawImageRect(
+      win,
+      Rect.fromLTWH(0, 0, window.width.toDouble(), window.height.toDouble()),
+      Rect.fromLTWH(window.x * inv, window.y * inv, window.width * inv, window.height * inv),
+      Paint()
+        ..blendMode = BlendMode.src
+        ..filterQuality = FilterQuality.none,
+    );
+    // ...then draw the not-yet-baked newest steps on top, reading from it.
+    final tail = ops.sublist(_applied);
+    if (tail.isEmpty) return;
+    if (clipBox != null) {
+      canvas.save();
+      canvas.clipRect(clipBox);
+    }
+    SmudgeEngine.paintOps(canvas, tail, win, scale,
+        origin: Offset(window.x * inv, window.y * inv));
+    if (clipBox != null) canvas.restore();
+  }
+}
+

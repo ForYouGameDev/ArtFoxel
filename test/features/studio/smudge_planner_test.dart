@@ -4,6 +4,7 @@ import 'package:artfoxel/features/studio/domain/brush_preset.dart';
 import 'package:artfoxel/features/studio/domain/builtin_brushes.dart';
 import 'package:artfoxel/features/studio/domain/smudge_planner.dart';
 import 'package:artfoxel/features/studio/domain/stroke_model.dart';
+import 'package:artfoxel/features/studio/rendering/smudge_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 BrushPreset _smudge(SmudgeMode mode, {double strength = 0.6}) => BrushPreset(
@@ -170,5 +171,90 @@ void main() {
         math.sqrt(math.pow(o.x - o.sx, 2) + math.pow(o.y - o.sy, 2));
     expect(dist(a[mid]), greaterThan(dist(a[mid + 2])));
     expect(dist(a[mid + 1]), greaterThan(dist(a[mid + 2])));
+  });
+
+  BrushPreset custom({
+    SmudgeQuality quality = SmudgeQuality.balanced,
+    double softness = -1,
+    bool continuous = true,
+    double pickup = 0,
+    double pressurePickup = 0,
+  }) =>
+      BrushPreset(
+        id: 'test.custom',
+        name: 'Custom',
+        category: BrushCategory.smudge,
+        engine: BrushEngineKind.smudge,
+        size: 30,
+        spacing: 0.1,
+        smudgeMode: SmudgeMode.basic,
+        smudgeStrength: 0.6,
+        smudgeQuality: quality,
+        smudgeSoftness: softness,
+        pickupContinuous: continuous,
+        pickup: pickup,
+        pressurePickup: pressurePickup,
+      );
+
+  test('quality changes how many steps are planned (low < balanced < high)', () {
+    int count(SmudgeQuality q) {
+      final b = custom(quality: q);
+      return SmudgePlanner.plan(_stroke(b), b).length;
+    }
+
+    expect(count(SmudgeQuality.low), lessThan(count(SmudgeQuality.balanced)));
+    expect(count(SmudgeQuality.balanced), lessThan(count(SmudgeQuality.high)));
+  });
+
+  test('softness override beats the mode default', () {
+    final hard = custom(softness: 0);
+    final soft = custom(softness: 1);
+    expect(SmudgePlanner.plan(_stroke(hard), hard).first.softness, 0);
+    expect(SmudgePlanner.plan(_stroke(soft), soft).first.softness, 1);
+  });
+
+  test('continuous pickup drags from further behind than no pickup', () {
+    double lag(BrushPreset b) {
+      final ops = SmudgePlanner.plan(_stroke(b), b);
+      final o = ops[ops.length ~/ 2];
+      return (o.x - o.sx).abs();
+    }
+
+    expect(lag(custom(pickup: 0.9)), greaterThan(lag(custom(pickup: 0))));
+  });
+
+  test('new smudge settings survive JSON', () {
+    final b = custom(
+      quality: SmudgeQuality.high,
+      softness: 0.4,
+      continuous: false,
+      pickup: 0.5,
+      pressurePickup: 0.7,
+    );
+    final back = BrushPreset.fromJson(b.toJson());
+    expect(back.smudgeQuality, SmudgeQuality.high);
+    expect(back.smudgeSoftness, 0.4);
+    expect(back.pickupContinuous, isFalse);
+    expect(back.pressurePickup, 0.7);
+    // Defaults must validate too (smudgeSoftness defaults to -1).
+    expect(() => BrushPreset.fromJson(custom().toJson()), returnsNormally);
+  });
+
+  test('smudge window covers the stroke and grows safely', () {
+    final b = custom();
+    final ops = SmudgePlanner.plan(_stroke(b), b);
+    final w = SmudgeEngine.windowFor(ops, 1, 400, 300)!;
+    expect(w.x, greaterThanOrEqualTo(0));
+    expect(w.x + w.width, lessThanOrEqualTo(400));
+    expect(w.width, greaterThan(150));
+    final bigger = w.grown(0.5, 400, 300);
+    expect(bigger.contains(w), isTrue);
+    expect(bigger.x + bigger.width, lessThanOrEqualTo(400));
+    expect(SmudgeEngine.windowFor(const [], 1, 400, 300), isNull);
+  });
+
+  test('batch size shrinks with quality', () {
+    expect(SmudgeEngine.batchSize(SmudgeQuality.low),
+        greaterThan(SmudgeEngine.batchSize(SmudgeQuality.high)));
   });
 }

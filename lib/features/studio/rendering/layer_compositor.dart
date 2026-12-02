@@ -27,23 +27,6 @@ class TransformPreview {
 }
 
 /// The stroke currently being drawn (not yet part of the document).
-/// Live smudge preview state: ops already baked into [acc] are not re-drawn
-/// on every frame.
-class _LiveSmudge {
-  _LiveSmudge(this.layerId, this.seed, this.source);
-
-  final String layerId;
-  final int seed;
-  final ui.Image source;
-  ui.Image? acc;
-  int applied = 0;
-
-  void dispose() {
-    acc?.dispose();
-    acc = null;
-  }
-}
-
 class LiveStroke {
   const LiveStroke({
     required this.layerId,
@@ -246,7 +229,7 @@ class LayerCompositor {
     }
   }
 
-  _LiveSmudge? _liveSmudge;
+  SmudgeLiveSession? _liveSmudge;
   bool _liveSmudgeSeen = false;
 
   /// Paints one layer (or group) alone, for thumbnails.
@@ -429,66 +412,37 @@ class LayerCompositor {
         ? null
         : StrokeClip.docBounds(clip, doc.width.toDouble(), doc.height.toDouble());
 
-    void draw(Canvas c, List<SmudgeOp> list) {
-      if (list.isEmpty) return;
-      if (box != null) {
-        c.save();
-        c.clipRect(box);
-      }
-      SmudgeEngine.paintOps(c, list, source, raster.scale);
-      if (box != null) c.restore();
-    }
-
-    // Layers with pasted images or shapes keep the simple (slower) replay,
-    // because the baked image only knows the brush strokes.
+    // Layers with pasted images or shapes keep the simple replay (the baked
+    // window only knows the brush strokes).
     if (layer.displayImage != null || layer.shapes.isNotEmpty) {
-      draw(canvas, ops);
+      if (box != null) {
+        canvas.save();
+        canvas.clipRect(box);
+      }
+      SmudgeEngine.paintOps(canvas, ops, source, raster.scale);
+      if (box != null) canvas.restore();
       return;
     }
 
     try {
-      var cache = _liveSmudge;
-      if (cache == null ||
-          cache.layerId != layer.id ||
-          cache.seed != live.stroke.seed ||
-          !identical(cache.source, source) ||
-          cache.applied > ops.length) {
-        cache?.dispose();
-        cache = _liveSmudge = _LiveSmudge(layer.id, live.stroke.seed, source);
+      var session = _liveSmudge;
+      if (session == null ||
+          session.layerId != layer.id ||
+          session.seed != live.stroke.seed ||
+          !identical(session.source, source)) {
+        session?.dispose();
+        session = _liveSmudge = SmudgeLiveSession(
+          layerId: layer.id,
+          seed: live.stroke.seed,
+          source: source,
+          scale: raster.scale,
+        );
       }
       _liveSmudgeSeen = true;
-      // The newest ops can still change as the stroke grows, so keep a tail
-      // un-baked and re-draw only that tail each frame.
-      final stable = ops.length - 8;
-      if (stable - cache.applied >= 12) {
-        final next = SmudgeEngine.bake(
-          cache.acc ?? source,
-          ops.sublist(cache.applied, stable),
-          source,
-          raster.scale,
-          doc.width,
-          doc.height,
-          clipBox: box,
-        );
-        cache.acc?.dispose();
-        cache.acc = next;
-        cache.applied = stable;
-      }
-      final acc = cache.acc;
-      if (acc != null) {
-        canvas.drawImageRect(
-          acc,
-          Rect.fromLTWH(0, 0, acc.width.toDouble(), acc.height.toDouble()),
-          _docRect,
-          Paint()
-            ..blendMode = ui.BlendMode.src
-            ..filterQuality = FilterQuality.medium,
-        );
-      }
-      draw(canvas, ops.sublist(cache.applied));
+      session.paint(canvas, ops, live.brush.smudgeQuality, clipBox: box);
     } catch (error, stack) {
       AppLog.error('Live smudge preview failed', error: error, stackTrace: stack);
-      draw(canvas, ops);
+      SmudgeEngine.paintOps(canvas, ops, source, raster.scale);
     }
   }
 

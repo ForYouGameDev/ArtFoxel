@@ -7,6 +7,7 @@ import '../../../core/diagnostics/app_log.dart';
 import '../domain/brush_preset.dart';
 import '../domain/stroke_model.dart';
 import 'brush_renderer.dart';
+import '../domain/smudge_planner.dart';
 import 'smudge_engine.dart';
 import 'stroke_clip.dart';
 
@@ -171,17 +172,13 @@ class SketchRaster {
         flush();
         final source = image;
         if (source == null) continue; // nothing painted yet to move
-        final next = _compose(source, (canvas) {
-          final box = stroke.clip == null
-              ? null
-              : StrokeClip.docBounds(stroke.clip!, width.toDouble(), height.toDouble());
-          if (box != null) {
-            canvas.save();
-            canvas.clipRect(box);
-          }
-          SmudgeEngine.paintOver(canvas, stroke, brush, source, scale);
-          if (box != null) canvas.restore();
-        });
+        final box = stroke.clip == null
+            ? null
+            : StrokeClip.docBounds(stroke.clip!, width.toDouble(), height.toDouble());
+        final ops = SmudgePlanner.plan(stroke, brush);
+        // Window + feedback batches: paint dragged earlier in the stroke is
+        // picked up again, so colour really travels along the stroke.
+        final next = SmudgeEngine.render(source, ops, scale, brush.smudgeQuality, clipBox: box);
         if (owned) source.dispose();
         image = next;
         owned = true;

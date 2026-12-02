@@ -18,6 +18,7 @@ import 'layer_panel.dart';
 import 'manipulate_bar.dart';
 import 'reference_studio.dart';
 import 'selection_sheet.dart';
+import 'smudge_settings_sheet.dart';
 import 'shape_sheet.dart';
 import 'sketch_io_sheets.dart';
 import 'workspace_layout_sheet.dart';
@@ -653,10 +654,18 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell> {
     final b = c.brush;
     final smudge = b.engine == BrushEngineKind.smudge;
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      _slider('Size', c.size, 1, 300, c.setSize, text: '${c.size.round()}'),
+      _slider('Size', c.size, 1, 500, c.setSize, text: '${c.size.round()}'),
       _slider('Opacity', c.opacity, 0.02, 1, c.setOpacity, text: '${(c.opacity * 100).round()}%'),
       if (smudge) ...[
         _slider('Strength', b.smudgeStrength, 0.02, 1, (v) => c.tweakBrush({'smudgeStrength': v})),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            icon: const Icon(Icons.tune_rounded, size: 18),
+            label: const Text('Smudge settings'),
+            onPressed: () => showSmudgeSettings(context, c),
+          ),
+        ),
         ...[
           _slider('Wetness', b.wetness, 0, 1, (v) => c.tweakBrush({'wetness': v})),
           _slider('Pickup', b.pickup, 0, 1, (v) => c.tweakBrush({'pickup': v})),
