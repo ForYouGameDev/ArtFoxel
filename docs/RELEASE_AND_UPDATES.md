@@ -42,3 +42,13 @@ Phones that have an APK from the old CI builds must **uninstall once**; after th
 - A sideloaded APK signed with your upload key cannot update a Play-installed copy (different final key), and vice versa. Pick one channel for each tester.
 - Needed in Play Console: privacy policy URL, data safety form, content rating, target API 35+ (this app targets 36).
 - Keep the Supabase URL/key and any ad IDs in build config, not in the repo.
+
+
+## Local builds
+A local `flutter build apk --release` needs `android/key.properties` (see above). Without it the
+build now stops with an error instead of silently using the debug key. For a throw-away test
+build only: `set ALLOW_DEBUG_SIGNING=true` (Windows) before building.
+
+## Stray files
+A `build.gradle` in the project ROOT (next to `pubspec.yaml`) is not used by Android and still
+contains the old debug-key setup. Delete it. The real one is `android/app/build.gradle`.

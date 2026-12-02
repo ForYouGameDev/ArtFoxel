@@ -64,6 +64,17 @@ android {
                 // without secrets): fall back to the debug key so the build
                 // still runs. Such an APK can NOT update a released app and
                 // must not be published.
+                def buildingRelease = gradle.startParameter.taskNames.any {
+                    it.toLowerCase().contains("release") || it.toLowerCase().contains("bundle")
+                }
+                if (buildingRelease && System.getenv("ALLOW_DEBUG_SIGNING") != "true") {
+                    // A release signed with the debug key is the cause of the
+                    // "package conflicts with existing package" update error.
+                    throw new GradleException(
+                        "No release keystore found. Create android/key.properties " +
+                        "(see docs/RELEASE_AND_UPDATES.md) or set the ANDROID_* variables. " +
+                        "Set ALLOW_DEBUG_SIGNING=true only for throw-away test builds.")
+                }
                 logger.warn("WARNING: no release keystore configured; signing with the debug key.")
                 signingConfig signingConfigs.debug
             }
