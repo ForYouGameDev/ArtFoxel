@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 
 import '../../../core/diagnostics/app_log.dart';
+import '../diagnostics/drawing_probe.dart';
 import '../domain/affine2d.dart';
 import '../domain/alpha_mask.dart';
 import '../domain/brush_preset.dart';
@@ -222,11 +223,14 @@ class LayerCompositor {
     TransformPreview? preview,
   }) {
     _liveSmudgeSeen = false;
+    final probeToken = DrawingProbe.begin();
     _paintChildren(canvas, null, live, preview);
     if (!_liveSmudgeSeen && _liveSmudge != null) {
       _liveSmudge!.dispose();
       _liveSmudge = null;
     }
+    DrawingProbe.end('compositor.paint', probeToken);
+    DrawingProbe.painted();
   }
 
   SmudgeLiveSession? _liveSmudge;
@@ -398,14 +402,20 @@ class LayerCompositor {
       _paintLiveSmudge(canvas, live, layer);
       return;
     }
+    final probeToken = DrawingProbe.begin();
     _paintClipped(canvas, live.stroke, live.brush, alphaLock && !live.brush.erase);
+    DrawingProbe.end('live.brushPaint', probeToken);
+    DrawingProbe.count('live.brushPointsPainted', live.stroke.points.length);
   }
 
   void _paintLiveSmudge(Canvas canvas, LiveStroke live, SketchLayerData? layer) {
     final raster = layer == null ? null : _content[layer.id];
     final source = raster?.base;
     if (layer == null || raster == null || source == null) return;
+    final planToken = DrawingProbe.begin();
     final ops = SmudgePlanner.plan(live.stroke, live.brush);
+    DrawingProbe.end('smudge.planLive', planToken);
+    DrawingProbe.count('smudge.livePlanOps', ops.length);
     if (ops.isEmpty) return;
     final clip = live.stroke.clip;
     final box = clip == null
@@ -439,7 +449,9 @@ class LayerCompositor {
         );
       }
       _liveSmudgeSeen = true;
+      final gpuToken = DrawingProbe.begin();
       session.paint(canvas, ops, live.brush.smudgeQuality, clipBox: box);
+      DrawingProbe.end('smudge.liveGpu', gpuToken);
     } catch (error, stack) {
       AppLog.error('Live smudge preview failed', error: error, stackTrace: stack);
       SmudgeEngine.paintOps(canvas, ops, source, raster.scale);

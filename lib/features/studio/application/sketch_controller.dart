@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../../../core/diagnostics/app_log.dart';
+import '../diagnostics/drawing_probe.dart';
 import '../../imaging/data/image_decoder.dart';
 import '../../imaging/domain/export_model.dart';
 import '../../imaging/domain/import_rules.dart';
@@ -435,8 +436,11 @@ class SketchController extends ChangeNotifier {
     final stabilizer = _stabilizer;
     if (live == null || stabilizer == null) return;
     if (live.length >= SketchStroke.maxPoints - 4) return;
+    DrawingProbe.inputArrived();
+    final probeToken = DrawingProbe.begin();
     live.add(stabilizer.add(_toPoint(sample)));
     _predicted = stabilizer.predicted();
+    DrawingProbe.end('input.extendStroke', probeToken);
     repaint.ping();
   }
 
@@ -476,7 +480,9 @@ class SketchController extends ChangeNotifier {
     // one undo removes all of them.
     final batch = <SketchStroke>[stroke, ..._symmetricCopies(stroke)];
     target.addAll(batch);
+    final commitToken = DrawingProbe.begin();
     compositor.commit(layer, mask: onMask);
+    DrawingProbe.end('stroke.commit', commitToken);
     _pushEntry(
       _HistoryEntry(
         onMask ? 'Mask stroke' : (batch.length > 1 ? 'Symmetric stroke' : 'Stroke'),

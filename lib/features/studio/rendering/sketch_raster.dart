@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 
 import '../../../core/diagnostics/app_log.dart';
+import '../diagnostics/drawing_probe.dart';
 import '../domain/brush_preset.dart';
 import '../domain/stroke_model.dart';
 import 'brush_renderer.dart';
@@ -73,7 +74,9 @@ class SketchRaster {
   void commit(List<SketchStroke> strokes) {
     if (degraded || strokes.isEmpty) return;
     try {
+      final probeToken = DrawingProbe.begin();
       final next = _render(_base, [strokes.last]);
+      DrawingProbe.end('raster.commit', probeToken);
       _base?.dispose();
       _base = next;
       if (strokes.length % checkpointEvery == 0) {
@@ -100,10 +103,13 @@ class SketchRaster {
       for (final key in _checkpoints.keys) {
         if (key > best) best = key;
       }
+      final probeToken = DrawingProbe.begin();
       final image = _render(
         best == 0 ? null : _checkpoints[best],
         strokes.sublist(best),
       );
+      DrawingProbe.end('raster.rebuild', probeToken);
+      DrawingProbe.count('raster.rebuildStrokesReplayed', count - best);
       _base = image;
       if (count % checkpointEvery == 0 && !_checkpoints.containsKey(count)) {
         _storeCheckpoint(count, image);
@@ -123,6 +129,7 @@ class SketchRaster {
 
   /// Draws [start] (if any) plus whatever [draw] paints into a new image.
   ui.Image _compose(ui.Image? start, void Function(Canvas canvas) draw) {
+    final probeToken = DrawingProbe.begin();
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)..scale(scale);
     if (start != null) {
@@ -140,6 +147,8 @@ class SketchRaster {
       (height * scale).ceil(),
     );
     picture.dispose();
+    DrawingProbe.imageAlloc((width * scale).ceil(), (height * scale).ceil());
+    DrawingProbe.end('raster.compose', probeToken);
     return image;
   }
 
@@ -175,10 +184,14 @@ class SketchRaster {
         final box = stroke.clip == null
             ? null
             : StrokeClip.docBounds(stroke.clip!, width.toDouble(), height.toDouble());
+        final planToken = DrawingProbe.begin();
         final ops = SmudgePlanner.plan(stroke, brush);
+        DrawingProbe.end('smudge.planCommit', planToken);
+        final renderToken = DrawingProbe.begin();
         // Window + feedback batches: paint dragged earlier in the stroke is
         // picked up again, so colour really travels along the stroke.
         final next = SmudgeEngine.render(source, ops, scale, brush.smudgeQuality, clipBox: box);
+        DrawingProbe.end('smudge.renderCommit', renderToken);
         if (owned) source.dispose();
         image = next;
         owned = true;

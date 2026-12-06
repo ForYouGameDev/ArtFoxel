@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/artfoxel_components.dart';
 import '../../../app/theme_providers.dart';
+import '../../studio/diagnostics/drawing_benchmark_screen.dart';
 import 'theme_picker_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -78,6 +79,19 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: const Text('Manage your account'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push('/profile'),
+            ),
+          ),
+          const SizedBox(height: ArtFoxelSpacing.lg),
+          Text('Diagnostics', style: Theme.of(context).textTheme.titleMedium),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.speed),
+              title: const Text('Drawing diagnostics'),
+              subtitle: const Text('Measure drawing speed (does not change your art)'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const DrawingBenchmarkScreen()),
+              ),
             ),
           ),
           const SizedBox(height: ArtFoxelSpacing.lg),

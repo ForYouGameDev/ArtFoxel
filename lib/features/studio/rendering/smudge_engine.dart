@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 import '../domain/brush_preset.dart';
 import '../domain/smudge_planner.dart';
 import '../domain/stroke_model.dart';
+import '../diagnostics/drawing_probe.dart';
 import 'brush_resources.dart';
 
 /// Paints a smudge stroke by moving real pixels of [source] (the layer as it
@@ -92,6 +93,7 @@ abstract final class SmudgeEngine {
       (docHeight * scale).ceil(),
     );
     picture.dispose();
+    DrawingProbe.imageAlloc((docWidth * scale).ceil(), (docHeight * scale).ceil());
     return image;
   }
 
@@ -143,6 +145,7 @@ abstract final class SmudgeEngine {
     final picture = recorder.endRecording();
     final image = picture.toImageSync(window.width, window.height);
     picture.dispose();
+    DrawingProbe.imageAlloc(window.width, window.height);
     return image;
   }
 
@@ -169,6 +172,7 @@ abstract final class SmudgeEngine {
     final picture = recorder.endRecording();
     final image = picture.toImageSync(window.width, window.height);
     picture.dispose();
+    DrawingProbe.imageAlloc(window.width, window.height);
     return image;
   }
 
@@ -189,6 +193,7 @@ abstract final class SmudgeEngine {
     final picture = recorder.endRecording();
     final image = picture.toImageSync(full.width, full.height);
     picture.dispose();
+    DrawingProbe.imageAlloc(full.width, full.height);
     return image;
   }
 
